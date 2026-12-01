@@ -1,5 +1,7 @@
 
 from pathlib import Path
+from io import BytesIO
+import base64
 from zoneinfo import ZoneInfo
 import re
 import warnings
@@ -18,14 +20,14 @@ warnings.filterwarnings("ignore")
 # ============================================================
 
 st.set_page_config(
-    page_title="PriceIQ | Pricing Intelligence",
+    page_title="Dunn-Edwards | PriceIQ",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 APP_TITLE = "PriceIQ"
-APP_SUBTITLE = "Pricing Intelligence & Margin Governance"
+APP_SUBTITLE = "Pricing Intelligence & Margin Governance | Customer Workspace"
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
@@ -37,40 +39,38 @@ INDIA_TZ = ZoneInfo("Asia/Kolkata")
 st.markdown(
     """
     <style>
-    .block-container {
-        padding-top: 1.5rem;
-        padding-bottom: 2rem;
-    }
-
-    div[data-testid="stMetric"] {
-        background-color: #F7F9FC;
-        border: 1px solid #E5EAF1;
-        padding: 14px;
-        border-radius: 10px;
-    }
-
-    .section-note {
-        color: #64748B;
-        font-size: 0.88rem;
-    }
-
-    .priceiq-header {
-        font-size: 1.65rem;
-        font-weight: 700;
-        margin-bottom: 0;
-    }
-
-    .priceiq-subheader {
-        color: #64748B;
-        margin-top: 0;
-        font-size: 0.9rem;
-    }
-
+    :root { --de-orange:#F15A24; --de-ink:#171717; --de-cream:#F7F5F1; --de-line:#E8E3DC; }
+    .stApp { background: #FBFAF8; color: var(--de-ink); }
+    .block-container { padding-top: 1.25rem; padding-bottom: 2rem; max-width: 1500px; }
+    [data-testid="stSidebar"] { background: #F2F0EC; border-right: 1px solid var(--de-line); }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { color:#333; }
+    div[data-testid="stMetric"] { background:#FFFFFF; border:1px solid var(--de-line); padding:15px 16px; border-radius:12px; box-shadow:0 2px 8px rgba(23,23,23,.035); }
+    div[data-testid="stMetric"] label { color:#69645F; font-weight:600; }
+    div[data-testid="stMetricValue"] { color:#171717; font-weight:750; }
+    .stButton>button, .stDownloadButton>button { border-radius:8px; border:1px solid #D9D1C8; font-weight:650; }
+    .stButton>button[kind="primary"] { background:var(--de-orange); border-color:var(--de-orange); color:white; }
+    .stTabs [data-baseweb="tab"][aria-selected="true"] { color:var(--de-orange); border-bottom-color:var(--de-orange); }
+    .stProgress > div > div { background:var(--de-orange); }
+    .priceiq-header { font-size:1.7rem; font-weight:750; letter-spacing:-.025em; margin-bottom:0; color:#171717; }
+    .priceiq-subheader { color:#6B625C; margin-top:.2rem; font-size:.94rem; }
+    .de-topline { height:5px; background:linear-gradient(90deg,#F15A24 0 18%,#171717 18% 100%); border-radius:4px; margin:0 0 1.1rem 0; }
+    .de-brand-note { color:#746B64; font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; font-weight:700; }
+    h1,h2,h3 { color:#171717; letter-spacing:-.02em; }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
+
+
+# Dunn-Edwards customer logo supplied for this POC. Embedded so app.py is portable.
+DE_LOGO_WEBP_B64 = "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"
+try:
+    st.sidebar.image(BytesIO(base64.b64decode(DE_LOGO_WEBP_B64)), width=185)
+except Exception:
+    st.sidebar.markdown("## Dunn-Edwards PAINTS")
+st.sidebar.markdown('<div class="de-brand-note">Pricing Intelligence Workspace</div>', unsafe_allow_html=True)
+st.markdown('<div class="de-topline"></div>', unsafe_allow_html=True)
 
 # ============================================================
 # DATA DISCOVERY AND LOADING
@@ -327,38 +327,56 @@ def load_data(file_path, modified_time):
     return normalize_dataframe(df)
 
 
-data_file = find_data_file()
+# ============================================================
+# DATA SOURCE: SESSION UPLOAD OR REPOSITORY DEFAULT
+# ============================================================
 
-if data_file is None:
-    st.error(
-        "Could not find customer_agreements.csv. "
-        "Please place it inside the data folder."
-    )
+st.sidebar.markdown("### Data source")
+uploaded_files = st.sidebar.file_uploader(
+    "Upload agreement data (CSV or Excel)",
+    type=["csv", "xlsx", "xls"],
+    accept_multiple_files=True,
+    help="Upload one or more SAP agreement extracts. Files remain in this browser session only.",
+)
 
-    st.code(
-        """
-        PriceIQ/
-        ├── app.py
-        ├── requirements.txt
-        └── data/
-            └── customer_agreements.csv
-        """,
-        language="text",
-    )
-
-    st.stop()
-
+def read_uploaded_agreement(uploaded_file):
+    if uploaded_file.name.lower().endswith(".csv"):
+        frame = pd.read_csv(uploaded_file, low_memory=False)
+    else:
+        frame = pd.read_excel(uploaded_file)
+    if frame.empty:
+        raise ValueError(f"{uploaded_file.name} contains no rows.")
+    normalized = normalize_dataframe(frame)
+    normalized["source_file"] = uploaded_file.name
+    return normalized
 
 try:
-    raw_df = load_data(
-        str(data_file),
-        data_file.stat().st_mtime,
-    )
-
+    if uploaded_files:
+        frames = []
+        for uploaded_file in uploaded_files:
+            try:
+                frames.append(read_uploaded_agreement(uploaded_file))
+            except Exception as upload_error:
+                st.sidebar.error(f"{uploaded_file.name}: {upload_error}")
+        if not frames:
+            st.error("No uploaded files could be read. Check file format and column headers.")
+            st.stop()
+        raw_df = pd.concat(frames, ignore_index=True)
+        raw_df = raw_df.reset_index(drop=True)
+        raw_df["_row_id"] = np.arange(len(raw_df))
+        st.sidebar.success(f"Using {len(frames)} file(s), {len(raw_df):,} rows.")
+        st.sidebar.caption("Uploads are session-only and are not stored in GitHub.")
+    else:
+        data_file = find_data_file()
+        if data_file is None:
+            st.info("Upload a CSV or Excel agreement extract in the sidebar to begin.")
+            st.stop()
+        raw_df = load_data(str(data_file), data_file.stat().st_mtime)
+        raw_df["source_file"] = data_file.name
+        st.sidebar.caption(f"Using repository data: {data_file.name}")
 except Exception as error:
     st.error(f"Unable to load agreement data: {error}")
     st.stop()
-
 
 if raw_df.empty:
     st.warning("The agreement dataset is empty.")
@@ -753,6 +771,7 @@ pages = [
     "Customer Profile",
     "Margin Guardrail Sandbox",
     "Data Readiness",
+    "Uploaded Data Preview",
 ]
 
 page = st.sidebar.radio(
@@ -2731,13 +2750,48 @@ elif page == "Data Readiness":
 
 
 # ============================================================
+# UPLOADED DATA PREVIEW
+# ============================================================
+
+elif page == "Uploaded Data Preview":
+
+    show_page_header(
+        "Uploaded Data Preview",
+        "Inspect the normalized agreement records currently loaded in this session.",
+    )
+    st.caption("Uploaded files are session-only and are not written to GitHub or persisted by this application.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Loaded rows", f"{len(raw_df):,}")
+    c2.metric("Customers", f"{raw_df['customer'].nunique():,}")
+    c3.metric("Materials", f"{raw_df['material'].nunique():,}")
+
+    if "source_file" in raw_df.columns:
+        st.subheader("Source files")
+        summary = raw_df.groupby("source_file", dropna=False).size().reset_index(name="Rows")
+        st.dataframe(summary.sort_values("Rows", ascending=False), hide_index=True, use_container_width=True)
+
+    st.subheader("Normalized data")
+    st.dataframe(raw_df.head(500), hide_index=True, use_container_width=True)
+
+    coverage = pd.DataFrame({
+        "Column": raw_df.columns,
+        "Non-null rows": [int(raw_df[c].notna().sum()) for c in raw_df.columns],
+        "Missing rows": [int(raw_df[c].isna().sum()) for c in raw_df.columns],
+        "Data type": [str(raw_df[c].dtype) for c in raw_df.columns],
+    })
+    st.subheader("Column coverage")
+    st.dataframe(coverage, hide_index=True, use_container_width=True)
+    display_download_button(raw_df, "priceiq_normalized_agreements.csv", "Download normalized data")
+
+
+# ============================================================
 # FOOTER
 # ============================================================
 
 st.sidebar.divider()
 
 st.sidebar.caption(
-    "PriceIQ | Customer Proof of Concept"
+    "Dunn-Edwards | PriceIQ Customer POC"
 )
 
 st.sidebar.caption(
