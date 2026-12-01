@@ -1,0 +1,38 @@
+name: Build Dunn-Edwards PriceIQ package
+
+on:
+  push:
+    branches:
+      - dunn-edwards-priceiq-brand-refresh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate Python syntax
+        run: |
+          python -m py_compile app.py anomaly_engine.py
+
+      - name: Build replacement package
+        run: |
+          mkdir -p dist
+          zip -r dist/Dunn_Edwards_PriceIQ_Branded.zip .             -x ".git/*" ".github/*" "dist/*" ".venv/*" "__pycache__/*"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dunn_Edwards_PriceIQ_Branded
+          path: dist/Dunn_Edwards_PriceIQ_Branded.zip
+          retention-days: 14
