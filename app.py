@@ -1727,7 +1727,7 @@ elif page == "Pricing Opportunity Finder":
         check["agreement_value"] = check["peer_median"]
         check = evaluate_guardrails(check)
         opportunity_df = opportunity_df.merge(
-            check[["material", "unit", "customer", "guardrail_status", "guardrail_reason", "mock_retail", "mock_bracket"]].drop_duplicates(["material", "unit", "customer"]),
+            check[["material", "unit", "customer", "guardrail_status", "guardrail_reason", "mock_retail", "mock_bracket", "mock_discount_pct", "mock_bracket_gap_pct"]].drop_duplicates(["material", "unit", "customer"]),
             on=["material", "unit", "customer"], how="left"
         )
 
