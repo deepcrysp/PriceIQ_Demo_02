@@ -560,10 +560,8 @@ def detect_anomalies(source_df):
         & (df["agreement_value"] > 0)
     ]
 
-    for (material, unit), group in valid_prices.groupby(
-        ["material", "unit"],
-        sort=False,
-    ):
+    peer_group_cols = ["region", "material", "unit"] if "region" in valid_prices.columns else ["material", "unit"]
+    for group_key, group in valid_prices.groupby(peer_group_cols, sort=False):
 
         if len(group) < 5:
             continue
@@ -1149,14 +1147,12 @@ elif page == "Agreement Explorer":
         "currency",
     ]
 
-    st.dataframe(
-        data[display_columns],
-        hide_index=True,
-        use_container_width=True,
-    )
+    enriched_view = add_global_guardrail_results(data)
+    display_columns += ["retail_price", "bracket_price", "status", "reason"]
+    st.dataframe(enriched_view[display_columns], hide_index=True, use_container_width=True)
 
     display_download_button(
-        data[display_columns],
+        enriched_view[display_columns],
         "priceiq_agreement_records.csv",
     )
 
@@ -1173,6 +1169,15 @@ elif page == "AI Anomaly Detection":
     )
 
     anomaly_df = detect_anomalies(filtered_df)
+    guardrail_lookup = guardrail_df.set_index("_row_id")
+    for col in ["status", "reason", "retail_price", "bracket_price", "stacked_net_price", "margin_pct"]:
+        anomaly_df["guardrail_" + col] = anomaly_df["_row_id"].map(guardrail_lookup[col])
+    anomaly_df["peer_median"] = anomaly_df.groupby(["region", "material", "unit"])["agreement_value"].transform("median")
+    gflags = anomaly_df["guardrail_status"].isin(["Warning", "Block"])
+    anomaly_df.loc[gflags, "is_anomaly"] = True
+    anomaly_df.loc[gflags, "anomaly_type"] = anomaly_df.loc[gflags, "anomaly_type"].astype(str) + "; Guardrail"
+    anomaly_df.loc[gflags, "anomaly_reason"] = anomaly_df.loc[gflags, "anomaly_reason"].astype(str) + " " + anomaly_df.loc[gflags, "guardrail_reason"].astype(str)
+    anomaly_df.loc[anomaly_df["guardrail_status"] == "Block", "severity"] = "High"
 
     flagged = anomaly_df[
         anomaly_df["is_anomaly"]
@@ -1254,6 +1259,10 @@ elif page == "AI Anomaly Detection":
         "material",
         "unit",
         "agreement_value",
+        "guardrail_retail_price",
+        "guardrail_bracket_price",
+        "guardrail_status",
+        "guardrail_reason",
         "valid_from",
         "valid_to",
         "anomaly_score",
@@ -1621,7 +1630,7 @@ elif page == "Pricing Opportunity Finder":
 
     customer_material = (
         data.groupby(
-            ["material", "unit", "customer"],
+            ["region", "material", "unit", "customer"],
             dropna=False,
         )
         .agg(
@@ -1634,8 +1643,8 @@ elif page == "Pricing Opportunity Finder":
 
     result_rows = []
 
-    for (material, unit), group in customer_material.groupby(
-        ["material", "unit"],
+    for (region, material, unit), group in customer_material.groupby(
+        ["region", "material", "unit"],
         sort=False,
     ):
 
@@ -1673,6 +1682,7 @@ elif page == "Pricing Opportunity Finder":
             ) * 100
 
             result_rows.append({
+                "region": region,
                 "material": material,
                 "unit": unit,
                 "customer": row.customer,
@@ -1764,11 +1774,22 @@ elif page == "Pricing Opportunity Finder":
 
     else:
 
+        enriched_candidates = enrich_demo_pricing(candidates)
+        enriched_candidates["peer_median"] = enriched_candidates["customer_value"]
+        checks = pd.DataFrame([evaluate_line(row) for _, row in enriched_candidates.iterrows()], index=enriched_candidates.index)
+        for col in checks.columns:
+            enriched_candidates[col] = checks[col]
+        candidates = enriched_candidates[enriched_candidates["status"] != "Block"].copy()
         display = candidates.rename(columns={
+            "region": "Region",
             "material": "Material",
             "unit": "Unit",
             "customer": "Customer",
             "customer_value": "Customer Median Agreement Value",
+            "retail_price": "Mock Retail (ZRPM)",
+            "bracket_price": "Mock Bracket (ZCPG)",
+            "status": "Guardrail",
+            "reason": "Guardrail Reason",
             "peer_median": "Other-Customer Median Value",
             "gap_pct": "Below Peer Median (%)",
             "peer_customer_count": "Peer Customer Count",
