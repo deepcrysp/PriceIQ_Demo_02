@@ -3193,6 +3193,8 @@ elif page == "Bulk Price Change Workflow":
                     batch["new_valid_from"] = pd.to_datetime(batch["valid_from"], errors="coerce")
                     batch["new_valid_to"] = pd.to_datetime(batch["valid_to"], errors="coerce")
                     batch["retail_price"] = pd.to_numeric(batch["as_is_price"], errors="coerce").fillna(0) * 1.18
+                    batch["bracket_price"] = batch["retail_price"] * 0.92
+                    batch["expo_price"] = batch["retail_price"] * 0.95
                     batch["product_cost"] = pd.to_numeric(batch["as_is_price"], errors="coerce").fillna(0) * 0.55
                     st.session_state["priceiq_workflow_batch"] = batch
                     st.success("Editable price grid saved to the session workflow.")
