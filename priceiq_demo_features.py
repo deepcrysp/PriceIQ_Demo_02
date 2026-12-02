@@ -25,6 +25,34 @@ def init_state():
     if "priceiq_workflow_audit" not in st.session_state:
         st.session_state.priceiq_workflow_audit = []
 
+def apply_rep_region_lookup(source):
+    """Optionally enrich agreement rows using Patricia's PE/EmplNo to ZSVU extract."""
+    df = source.copy()
+    lookup_path = __import__("pathlib").Path(__file__).resolve().parent / "data" / "rep_region_lookup.csv"
+    if not lookup_path.exists() or "sales_rep" not in df.columns:
+        return df
+    try:
+        lookup = pd.read_csv(lookup_path, dtype=str)
+        lookup.columns = [str(c).strip().lower().replace(".", "").replace(" ", "_") for c in lookup.columns]
+        rep_col = next((c for c in ["employee_no", "emplno", "employeeno", "pe"] if c in lookup.columns), None)
+        if not rep_col or not {"region", "district"}.issubset(lookup.columns):
+            return df
+        lookup = lookup[[rep_col, "region", "district"]].drop_duplicates()
+        lookup = lookup.rename(columns={rep_col: "sales_rep", "region": "lookup_region", "district": "lookup_district"})
+        df["sales_rep"] = df["sales_rep"].astype(str).str.strip()
+        lookup["sales_rep"] = lookup["sales_rep"].astype(str).str.strip()
+        df = df.merge(lookup, on="sales_rep", how="left")
+        if "region" not in df:
+            df["region"] = "Unknown"
+        if "district" not in df:
+            df["district"] = "Unknown"
+        df["region"] = np.where(df["lookup_region"].notna(), df["lookup_region"], df["region"])
+        df["district"] = np.where(df["lookup_district"].notna(), df["lookup_district"], df["district"])
+        return df.drop(columns=["lookup_region", "lookup_district"])
+    except Exception as exc:
+        st.sidebar.warning(f"Rep / region lookup file could not be applied: {exc}")
+        return df
+
 def _stable_factor(value, low=0.92, high=1.08):
     digest = hashlib.md5(str(value).encode("utf-8")).hexdigest()
     fraction = int(digest[:8], 16) / 0xFFFFFFFF
