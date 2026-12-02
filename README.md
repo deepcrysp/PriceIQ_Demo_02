@@ -58,3 +58,16 @@ Therefore, this version does not claim to calculate validated price
 elasticity, actual customer profitability or optimized selling prices.
 
 These capabilities require additional source data.
+
+## Dec 8 Sales Admin demo branch
+
+See `DEMO_FEEDBACK_IMPLEMENTATION.md` for the implementation checklist and limitations. The `priceiq-dec8-sales-admin-demo` branch adds:
+
+- A six-step price-change workflow (expiry selection, extend/update, bulk increase, guardrail review, approval, simulated SAP posting).
+- Global guardrail settings shared by agreement review, anomaly detection, opportunity screening and the workflow.
+- Demo Pricing Manager / Sales Admin role switch and session audit of rule changes.
+- Region/district filters and PE / EmplNo rep normalization.
+- Optional ZSVU lookup file at `data/rep_region_lookup.csv`; use `data/rep_region_lookup_template.csv` as the header template.
+- Optional hold file at `data/demo_holds.csv`; use `data/demo_holds_template.csv` as the header template.
+
+**Mock data notice:** Retail (ZRPM), customer bracket (ZCPG), Expo, secondary discounts (ZPRA/ZPRP), product cost and fallback rep/DSM holds are demo assumptions unless the corresponding customer extracts are supplied. All such fields are labelled as mock in the demo. Live SAP posting, production database persistence and production RBAC are not implemented.
