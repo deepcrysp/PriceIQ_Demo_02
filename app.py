@@ -214,6 +214,8 @@ COLUMN_ALIASES = {
         "waers",
     ],
 
+    "sales_rep": ["sales_rep", "assigned_rep", "emplno", "employee_no", "employee_number", "rep", "salesperson"],
+
     "description": [
         "description",
         "material_description",
@@ -265,6 +267,7 @@ def normalize_dataframe(df):
         "agreement_id": "Not Available",
         "currency": "Not Provided",
         "description": "",
+        "sales_rep": "Not Mapped",
     }
 
     for column, default_value in required_defaults.items():
@@ -282,6 +285,7 @@ def normalize_dataframe(df):
         "agreement_type",
         "agreement_id",
         "currency",
+        "sales_rep",
     ]:
         df[column] = (
             df[column]
@@ -740,6 +744,120 @@ def detect_anomalies(source_df):
     return df
 
 
+
+# ============================================================
+# GLOBAL GUARDRAILS + DEMO WORKFLOW HELPERS
+# ============================================================
+
+DEFAULT_GUARDRAILS = {
+    "minimum_margin_pct": 50.0,
+    "maximum_discount_pct": 20.0,
+    "peer_variance_pct": 50.0,
+    "size_ratio_min": 4.0,
+    "size_ratio_max": 5.5,
+    "maximum_stacked_discount_pct": 25.0,
+    "role": "Pricing Manager",
+}
+
+for _key, _value in DEFAULT_GUARDRAILS.items():
+    st.session_state.setdefault("priceiq_guardrail_" + _key, _value)
+st.session_state.setdefault("priceiq_guardrail_audit", [])
+st.session_state.setdefault("priceiq_workflow_selected", [])
+st.session_state.setdefault("priceiq_workflow_batch", None)
+st.session_state.setdefault("priceiq_workflow_approved", False)
+st.session_state.setdefault("priceiq_workflow_posted", False)
+
+def guardrail_settings():
+    return {
+        key: st.session_state.get("priceiq_guardrail_" + key, value)
+        for key, value in DEFAULT_GUARDRAILS.items()
+        if key != "role"
+    }
+
+def add_demo_price_context(frame):
+    """Add explicitly mocked retail/bracket/cost context where source fields are absent."""
+    out = frame.copy()
+    base = pd.to_numeric(out.get("agreement_value"), errors="coerce").fillna(0).clip(lower=0)
+    # These are deterministic demo-only assumptions, not Dunn-Edwards source data.
+    out["retail_price_demo"] = (base * 1.18).round(2)
+    out["bracket_price_demo"] = (out["retail_price_demo"] * 0.92).round(2)
+    out["expo_price_demo"] = (out["retail_price_demo"] * 0.95).round(2)
+    out["product_cost_demo"] = (base * 0.55).round(2)
+    return out
+
+def evaluate_global_guardrails(frame):
+    """Apply one shared ruleset to agreement rows. Retail/bracket/cost are demo assumptions."""
+    if frame is None or frame.empty:
+        return frame.copy() if frame is not None else pd.DataFrame()
+    d = add_demo_price_context(frame)
+    rules = guardrail_settings()
+    price = pd.to_numeric(d["agreement_value"], errors="coerce").fillna(0)
+    retail = d["retail_price_demo"]
+    bracket = d["bracket_price_demo"]
+    cost = d["product_cost_demo"]
+    margin_floor = cost / max(0.0001, (1 - rules["minimum_margin_pct"] / 100))
+    discount_pct = ((retail - price) / retail.replace(0, np.nan) * 100).fillna(0)
+    peer = d.groupby(["material", "unit", "region"])["agreement_value"].transform("median")
+    peer_gap = ((peer - price) / peer.replace(0, np.nan) * 100).fillna(0)
+    statuses, reasons = [], []
+    for i in range(len(d)):
+        flags = []
+        status = "Pass"
+        if price.iloc[i] < margin_floor.iloc[i]:
+            flags.append("Below margin floor")
+            status = "Block"
+        if price.iloc[i] > retail.iloc[i]:
+            flags.append("Above retail: should not flow to POS")
+            if status != "Block": status = "Warning"
+        if price.iloc[i] > bracket.iloc[i]:
+            flags.append("Above customer bracket: agreement may not win at register")
+            if status != "Block": status = "Warning"
+        if discount_pct.iloc[i] > rules["maximum_discount_pct"]:
+            flags.append("Discount exceeds configured maximum")
+            if status != "Block": status = "Warning"
+        if abs(peer_gap.iloc[i]) > rules["peer_variance_pct"]:
+            flags.append("Outside regional peer variance threshold")
+            if status != "Block": status = "Warning"
+        statuses.append(status)
+        reasons.append("; ".join(flags) if flags else "Within configured demo guardrails")
+    d["guardrail_status"] = statuses
+    d["guardrail_reason"] = reasons
+    d["retail_price"] = d["retail_price_demo"]
+    d["customer_bracket_price"] = d["bracket_price_demo"]
+    d["regional_peer_median"] = peer
+    d["gap_to_retail_pct"] = ((price - retail) / retail.replace(0, np.nan) * 100).round(1)
+    d["gap_to_bracket_pct"] = ((price - bracket) / bracket.replace(0, np.nan) * 100).round(1)
+    return d
+
+def workflow_line_checks(frame):
+    """Check proposed workflow prices using current global placeholder rules."""
+    d = frame.copy()
+    rules = guardrail_settings()
+    retail = pd.to_numeric(d["retail_price"], errors="coerce").fillna(0)
+    cost = pd.to_numeric(d["product_cost"], errors="coerce").fillna(0)
+    price = pd.to_numeric(d["new_price"], errors="coerce").fillna(0)
+    floor = cost / max(0.0001, (1 - rules["minimum_margin_pct"] / 100))
+    statuses, reasons = [], []
+    for i in range(len(d)):
+        flags = []
+        status = "Pass"
+        if price.iloc[i] < floor.iloc[i]:
+            flags.append("Below margin floor")
+            status = "Block"
+        if price.iloc[i] > retail.iloc[i]:
+            flags.append("Above retail price")
+            if status != "Block": status = "Warning"
+        if retail.iloc[i] > 0 and ((retail.iloc[i] - price.iloc[i]) / retail.iloc[i] * 100) > rules["maximum_discount_pct"]:
+            flags.append("Discount exceeds maximum")
+            if status != "Block": status = "Warning"
+        if flags:
+            statuses.append(status); reasons.append("; ".join(flags))
+        else:
+            statuses.append(status); reasons.append("Within configured demo guardrails")
+    d["check_status"] = statuses
+    d["check_reason"] = reasons
+    return d
+
 # ============================================================
 # SIDEBAR AND GLOBAL FILTERS
 # ============================================================
@@ -771,7 +889,11 @@ pages = [
     "Customer Profile",
     "Margin Guardrail Sandbox",
     "Data Readiness",
+    "Bulk Price Change Workflow",
+    "Guardrail Settings",
     "Uploaded Data Preview",
+    "Guardrail Settings",
+    "Bulk Price Change Workflow",
 ]
 
 page = st.sidebar.radio(
