@@ -1297,22 +1297,21 @@ elif page == "Agreement Explorer":
         data = data[data["valid_from"] > today]
 
     st.metric("Matching Agreement Records", f"{len(data):,}")
+    data = evaluate_global_guardrails(data)
+    status_counts = data["guardrail_status"].value_counts()
+    gc1, gc2, gc3 = st.columns(3)
+    gc1.metric("Pass", int(status_counts.get("Pass", 0)))
+    gc2.metric("Warning", int(status_counts.get("Warning", 0)))
+    gc3.metric("Block", int(status_counts.get("Block", 0)))
 
     display_columns = [
-        "agreement_id",
-        "agreement_type",
-        "customer",
-        "material",
-        "description",
-        "unit",
-        "agreement_value",
-        "valid_from",
-        "valid_to",
-        "region",
-        "district",
-        "currency",
+        "agreement_id", "agreement_type", "customer", "material", "description",
+        "unit", "agreement_value", "retail_price", "customer_bracket_price",
+        "regional_peer_median", "guardrail_status", "guardrail_reason",
+        "valid_from", "valid_to", "region", "district", "sales_rep", "currency",
     ]
 
+    st.caption("Retail, bracket and cost-related checks use clearly labelled demo assumptions until approved source extracts are supplied.")
     st.dataframe(
         data[display_columns],
         hide_index=True,
@@ -1418,6 +1417,11 @@ elif page == "AI Anomaly Detection":
         "material",
         "unit",
         "agreement_value",
+        "retail_price",
+        "customer_bracket_price",
+        "regional_peer_median",
+        "guardrail_status",
+        "guardrail_reason",
         "valid_from",
         "valid_to",
         "anomaly_score",
@@ -1767,7 +1771,7 @@ elif page == "Pricing Opportunity Finder":
         "Identify customer-material agreements that may warrant commercial pricing review.",
     )
 
-    data = filtered_df.copy()
+    data = evaluate_global_guardrails(filtered_df.copy())
 
     data = data[
         data["material"].notna()
@@ -1792,6 +1796,9 @@ elif page == "Pricing Opportunity Finder":
             customer_median_value=("agreement_value", "median"),
             agreement_count=("agreement_value", "size"),
             latest_valid_to=("valid_to", "max"),
+            retail_median=("retail_price", "median"),
+            bracket_median=("customer_bracket_price", "median"),
+            rule_status=("guardrail_status", lambda x: "Block" if (x == "Block").any() else ("Warning" if (x == "Warning").any() else "Pass")),
         )
         .reset_index()
     )
@@ -1843,6 +1850,9 @@ elif page == "Pricing Opportunity Finder":
                 "customer": row.customer,
                 "customer_value": customer_value,
                 "peer_median": peer_median,
+                "retail_median": float(row.retail_median),
+                "bracket_median": float(row.bracket_median),
+                "rule_status": row.rule_status,
                 "gap_pct": gap_pct,
                 "peer_customer_count": len(peer_values),
                 "agreement_count": int(row.agreement_count),
@@ -1880,7 +1890,8 @@ elif page == "Pricing Opportunity Finder":
     )
 
     candidates = opportunity_df[
-        opportunity_df["gap_pct"] >= threshold
+        (opportunity_df["gap_pct"] >= threshold)
+        & (opportunity_df["rule_status"] != "Block")
     ].copy()
 
     if selected_material != "All Materials":
@@ -1936,7 +1947,10 @@ elif page == "Pricing Opportunity Finder":
             "customer": "Customer",
             "customer_value": "Customer Median Agreement Value",
             "peer_median": "Other-Customer Median Value",
-            "gap_pct": "Below Peer Median (%)",
+            "retail_median": "Mock Retail (ZRPM)",
+            "bracket_median": "Mock Customer Bracket (ZCPG)",
+            "rule_status": "Global Guardrail Status",
+            "gap_pct": "Below Regional Peer Median (%)",
             "peer_customer_count": "Peer Customer Count",
             "agreement_count": "Agreement Records",
             "latest_valid_to": "Latest Valid-To Date",
@@ -2005,7 +2019,7 @@ elif page == "Pricing Opportunity Finder":
         )
 
         d3.metric(
-            "Below Peer Median",
+            "Below Regional Peer Median",
             f"{selected['gap_pct']:.1f}%",
         )
 
