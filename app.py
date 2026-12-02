@@ -821,12 +821,28 @@ def evaluate_global_guardrails(frame):
     discount_pct = ((retail - price) / retail.replace(0, np.nan) * 100).fillna(0)
     peer = d.groupby(["material", "unit", "region"])["agreement_value"].transform("median")
     peer_gap = ((peer - price) / peer.replace(0, np.nan) * 100).fillna(0)
+    expo = d["expo_price_demo"]
+    # Stacking illustration: lowest of bracket, agreement and Expo, less a mock 5% secondary discount.
+    lowest_eligible = pd.concat([bracket, price, expo], axis=1).min(axis=1)
+    secondary_discount = lowest_eligible * 0.05
+    stacked_net = lowest_eligible - secondary_discount
+    stacked_discount_pct = ((retail - stacked_net) / retail.replace(0, np.nan) * 100).fillna(0)
+    stacked_margin = ((stacked_net - cost) / stacked_net.replace(0, np.nan) * 100).fillna(0)
+    # Check 5GL / 1GL size consistency only where both sizes exist for a customer/material.
+    size_lookup = d[d["unit"].astype(str).isin(["1GL", "5GL"])].pivot_table(
+        index=["customer", "material"], columns="unit", values="agreement_value", aggfunc="median"
+    )
+    ratio_map = {}
+    if "1GL" in size_lookup.columns and "5GL" in size_lookup.columns:
+        ratios = size_lookup["5GL"] / size_lookup["1GL"].replace(0, np.nan)
+        ratio_map = ratios.to_dict()
+    size_ratio = [ratio_map.get((r.customer, r.material), np.nan) for r in d[["customer", "material"]].itertuples(index=False)]
     statuses, reasons = [], []
     for i in range(len(d)):
         flags = []
         status = "Pass"
-        if price.iloc[i] < margin_floor.iloc[i]:
-            flags.append("Below margin floor")
+        if price.iloc[i] < margin_floor.iloc[i] or stacked_net.iloc[i] < margin_floor.iloc[i]:
+            flags.append("Below margin floor after stacking")
             status = "Block"
         if price.iloc[i] > retail.iloc[i]:
             flags.append("Above retail: should not flow to POS")
@@ -837,8 +853,14 @@ def evaluate_global_guardrails(frame):
         if discount_pct.iloc[i] > rules["maximum_discount_pct"]:
             flags.append("Discount exceeds configured maximum")
             if status != "Block": status = "Warning"
+        if stacked_discount_pct.iloc[i] > rules["maximum_stacked_discount_pct"]:
+            flags.append("Stacked net discount exceeds combined limit")
+            status = "Block"
         if abs(peer_gap.iloc[i]) > rules["peer_variance_pct"]:
             flags.append("Outside regional peer variance threshold")
+            if status != "Block": status = "Warning"
+        if pd.notna(size_ratio[i]) and not (rules["size_ratio_min"] <= size_ratio[i] <= rules["size_ratio_max"]):
+            flags.append("5GL / 1GL size price ratio outside configured range")
             if status != "Block": status = "Warning"
         statuses.append(status)
         reasons.append("; ".join(flags) if flags else "Within configured demo guardrails")
@@ -847,6 +869,9 @@ def evaluate_global_guardrails(frame):
     d["retail_price"] = d["retail_price_demo"]
     d["customer_bracket_price"] = d["bracket_price_demo"]
     d["regional_peer_median"] = peer
+    d["stacked_net_price_demo"] = stacked_net
+    d["stacked_margin_pct_demo"] = stacked_margin
+    d["size_ratio_5gl_to_1gl_demo"] = size_ratio
     d["gap_to_retail_pct"] = ((price - retail) / retail.replace(0, np.nan) * 100).round(1)
     d["gap_to_bracket_pct"] = ((price - bracket) / bracket.replace(0, np.nan) * 100).round(1)
     return d
@@ -863,15 +888,26 @@ def workflow_line_checks(frame):
     for i in range(len(d)):
         flags = []
         status = "Pass"
-        if price.iloc[i] < floor.iloc[i]:
-            flags.append("Below margin floor")
+        bracket = float(d.iloc[i].get("bracket_price", retail.iloc[i] * 0.92))
+        expo = float(d.iloc[i].get("expo_price", retail.iloc[i] * 0.95))
+        lowest = min(bracket, price.iloc[i], expo)
+        stacked_net = lowest * 0.95
+        stacked_margin = ((stacked_net - cost.iloc[i]) / stacked_net * 100) if stacked_net > 0 else -100
+        if price.iloc[i] < floor.iloc[i] or stacked_net < floor.iloc[i] or stacked_margin < rules["minimum_margin_pct"]:
+            flags.append("Below margin floor after stacking")
             status = "Block"
         if price.iloc[i] > retail.iloc[i]:
             flags.append("Above retail price")
             if status != "Block": status = "Warning"
+        if price.iloc[i] > bracket:
+            flags.append("Above customer bracket")
+            if status != "Block": status = "Warning"
         if retail.iloc[i] > 0 and ((retail.iloc[i] - price.iloc[i]) / retail.iloc[i] * 100) > rules["maximum_discount_pct"]:
             flags.append("Discount exceeds maximum")
             if status != "Block": status = "Warning"
+        if retail.iloc[i] > 0 and ((retail.iloc[i] - stacked_net) / retail.iloc[i] * 100) > rules["maximum_stacked_discount_pct"]:
+            flags.append("Stacked discount exceeds combined limit")
+            status = "Block"
         if flags:
             statuses.append(status); reasons.append("; ".join(flags))
         else:
@@ -3144,6 +3180,8 @@ elif page == "Bulk Price Change Workflow":
             batch["as_is_price"] = pd.to_numeric(batch["agreement_value"], errors="coerce")
             batch["new_price"] = (batch["as_is_price"] * (1 + increase_pct / 100)).round(2)
             batch["retail_price"] = batch["as_is_price"] * 1.18
+            batch["bracket_price"] = batch["retail_price"] * 0.92
+            batch["expo_price"] = batch["retail_price"] * 0.95
             batch["product_cost"] = batch["as_is_price"] * 0.55
             batch["new_valid_from"] = pd.Timestamp(effective_date)
             batch["hold_requested"] = batch["_row_id"].astype(str).isin(hold_ids)
