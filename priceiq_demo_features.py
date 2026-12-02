@@ -158,7 +158,7 @@ def evaluate_guardrails(source, rules=None):
     df["mock_size_ratio"] = size_ratio.round(2)
     return df
 
-def render_guardrail_settings():
+def render_guardrail_settings(source=None):
     init_state()
     st.title("Global Guardrail Settings")
     st.caption("One shared rule set for anomaly review, opportunity recommendations, agreement status and bulk workflow checks.")
@@ -202,6 +202,13 @@ def render_guardrail_settings():
         st.rerun()
     st.subheader("Current policy")
     st.json(st.session_state.priceiq_guardrails)
+    if source is not None and not source.empty:
+        live_check = evaluate_guardrails(source)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Pass", f"{(live_check['guardrail_status'] == 'Pass').sum():,}")
+        c2.metric("Warning", f"{(live_check['guardrail_status'] == 'Warning').sum():,}")
+        c3.metric("Block", f"{(live_check['guardrail_status'] == 'Block').sum():,}")
+        st.caption("These counts are recalculated from the current session's selected region/district data using the same shared rules.")
     st.subheader("Stacking policy walkthrough")
     retail = st.number_input("Illustrative retail price", min_value=1.0, value=100.0, key="stack_retail")
     bracket = retail * 0.84
