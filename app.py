@@ -11,6 +11,8 @@ import streamlit as st
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 
+from priceiq_demo_features import init_state as init_demo_state, render_guardrail_settings, render_price_change_workflow, evaluate_guardrails
+
 warnings.filterwarnings("ignore")
 
 # ============================================================
@@ -220,6 +222,7 @@ COLUMN_ALIASES = {
         "product_description",
         "maktx",
     ],
+    "sales_rep": ["sales_rep", "assigned_rep", "employee_no", "emplno", "employeeno", "pe"],
 }
 
 
@@ -265,6 +268,7 @@ def normalize_dataframe(df):
         "agreement_id": "Not Available",
         "currency": "Not Provided",
         "description": "",
+        "sales_rep": "Rep not supplied",
     }
 
     for column, default_value in required_defaults.items():
@@ -753,6 +757,8 @@ pages = [
     "Customer Profile",
     "Margin Guardrail Sandbox",
     "Data Readiness",
+    "Global Guardrail Settings",
+    "Price Change Workflow",
 ]
 
 page = st.sidebar.radio(
@@ -807,6 +813,8 @@ st.sidebar.caption(
 st.sidebar.caption(
     "Agreement values are not necessarily realized transaction prices."
 )
+
+init_demo_state()
 
 
 # ============================================================
@@ -1132,6 +1140,7 @@ elif page == "Agreement Explorer":
 
     st.metric("Matching Agreement Records", f"{len(data):,}")
 
+    data = evaluate_guardrails(data)
     display_columns = [
         "agreement_id",
         "agreement_type",
@@ -1145,8 +1154,13 @@ elif page == "Agreement Explorer":
         "region",
         "district",
         "currency",
+        "guardrail_status",
+        "guardrail_reason",
+        "mock_retail",
+        "mock_bracket",
     ]
 
+    st.caption("Retail and bracket values are MOCK demo assumptions, not SAP ZRPM/ZCPG extracts.")
     st.dataframe(
         data[display_columns],
         hide_index=True,
@@ -1171,10 +1185,14 @@ elif page == "AI Anomaly Detection":
     )
 
     anomaly_df = detect_anomalies(filtered_df)
-
-    flagged = anomaly_df[
-        anomaly_df["is_anomaly"]
-    ].copy()
+    guarded = evaluate_guardrails(anomaly_df)
+    for col in ["guardrail_status", "guardrail_reason", "mock_retail", "mock_bracket", "mock_margin_pct"]:
+        anomaly_df[col] = guarded[col]
+    rule_flags = anomaly_df["guardrail_status"].isin(["Warning", "Block"])
+    anomaly_df.loc[rule_flags, "is_anomaly"] = True
+    anomaly_df.loc[rule_flags, "anomaly_type"] = anomaly_df.loc[rule_flags, "anomaly_type"].astype(str) + "; Global guardrail"
+    anomaly_df.loc[rule_flags, "anomaly_reason"] = anomaly_df.loc[rule_flags, "anomaly_reason"].astype(str) + "; " + anomaly_df.loc[rule_flags, "guardrail_reason"].astype(str)
+    flagged = anomaly_df[anomaly_df["is_anomaly"]].copy()
 
     if flagged.empty:
         st.success(
@@ -1256,8 +1274,13 @@ elif page == "AI Anomaly Detection":
         "valid_to",
         "anomaly_score",
         "anomaly_reason",
+        "guardrail_status",
+        "guardrail_reason",
+        "mock_retail",
+        "mock_bracket",
+        "mock_margin_pct",
     ]
-
+    st.caption("Retail, bracket and cost-based margin values are MOCK demo assumptions. These flags use the shared global rules.")
     st.dataframe(
         display[table_columns],
         hide_index=True,
@@ -1683,6 +1706,14 @@ elif page == "Pricing Opportunity Finder":
             })
 
     opportunity_df = pd.DataFrame(result_rows)
+    if not opportunity_df.empty:
+        check = data.merge(opportunity_df[["material", "unit", "customer", "peer_median"]], on=["material", "unit", "customer"], how="inner").copy()
+        check["agreement_value"] = check["peer_median"]
+        check = evaluate_guardrails(check)
+        opportunity_df = opportunity_df.merge(
+            check[["material", "unit", "customer", "guardrail_status", "guardrail_reason", "mock_retail", "mock_bracket"]].drop_duplicates(["material", "unit", "customer"]),
+            on=["material", "unit", "customer"], how="left"
+        )
 
     if opportunity_df.empty:
         st.info(
@@ -1713,7 +1744,8 @@ elif page == "Pricing Opportunity Finder":
     )
 
     candidates = opportunity_df[
-        opportunity_df["gap_pct"] >= threshold
+        (opportunity_df["gap_pct"] >= threshold)
+        & (opportunity_df["guardrail_status"] != "Block")
     ].copy()
 
     if selected_material != "All Materials":
@@ -1772,6 +1804,10 @@ elif page == "Pricing Opportunity Finder":
             "peer_customer_count": "Peer Customer Count",
             "agreement_count": "Agreement Records",
             "latest_valid_to": "Latest Valid-To Date",
+            "guardrail_status": "Global Guardrail",
+            "guardrail_reason": "Guardrail Reason",
+            "mock_retail": "Retail (MOCK)",
+            "mock_bracket": "Bracket (MOCK)",
         }).copy()
 
         display["Below Peer Median (%)"] = (
@@ -2728,6 +2764,17 @@ elif page == "Data Readiness":
         "Readiness assessments reflect the fields available in the "
         "current agreement extracts, not the full SAP environment."
     )
+
+
+# ============================================================
+# DEC 8 SALES ADMIN DEMO MODULES
+# ============================================================
+
+elif page == "Global Guardrail Settings":
+    render_guardrail_settings()
+
+elif page == "Price Change Workflow":
+    render_price_change_workflow(filtered_df)
 
 
 # ============================================================
