@@ -761,10 +761,15 @@ pages = [
     "Price Change Workflow",
 ]
 
+def _open_expiry_workflow(bucket):
+    st.session_state["Navigation"] = "Price Change Workflow"
+    st.session_state["wf_initial_bucket"] = bucket
+
 page = st.sidebar.radio(
     "Navigation",
     pages,
     index=0,
+    key="Navigation",
 )
 
 st.sidebar.divider()
@@ -928,6 +933,12 @@ if page == "Executive Overview":
         st.bar_chart(
             expiry_summary.set_index("Expiry Window")
         )
+
+    st.caption("Start the agreement action workflow from an expiry bucket:")
+    b1, b2, b3 = st.columns(3)
+    b1.button("Open next 30 days", on_click=_open_expiry_workflow, args=("Next 30 days",), use_container_width=True)
+    b2.button("Open 31–60 days", on_click=_open_expiry_workflow, args=("31–60 days",), use_container_width=True)
+    b3.button("Open 61–90 days", on_click=_open_expiry_workflow, args=("61–90 days",), use_container_width=True)
 
     st.divider()
 
