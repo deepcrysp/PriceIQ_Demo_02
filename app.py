@@ -563,7 +563,6 @@ def get_material_unit_dispersion(df, minimum_records=5):
 # ANOMALY DETECTION ENGINE
 # ============================================================
 
-@st.cache_data(show_spinner="Running pricing anomaly detection...")
 def detect_anomalies(source_df):
     """
     Detect unusual agreement records using:
@@ -604,6 +603,7 @@ def detect_anomalies(source_df):
     ]
 
     peer_group_cols = ["region", "material", "unit"] if "region" in valid_prices.columns else ["material", "unit"]
+    peer_threshold = float(st.session_state.get("priceiq_guardrails", {}).get("peer_variance_pct", 50.0)) / 100.0
     for group_key, group in valid_prices.groupby(peer_group_cols, sort=False):
 
         if len(group) < 5:
@@ -619,7 +619,7 @@ def detect_anomalies(source_df):
             / median_value
         ).abs()
 
-        unusual = group[deviation >= 0.50]
+        unusual = group[deviation >= peer_threshold]
 
         if not unusual.empty:
             add_flag(
@@ -848,7 +848,8 @@ def add_global_guardrail_results(source):
         one = group[group["_size_type"].str.contains("1GL|ONE", regex=True)]
         if not five.empty and not one.empty:
             ratio = float(five["agreement_value"].median() / max(one["agreement_value"].median(), 0.0001))
-            if ratio < st.session_state["priceiq_guardrails"]["size_ratio_min"] or ratio > st.session_state["priceiq_guardrails"]["size_ratio_max"]:
+            enriched.loc[group.index, "size_ratio_warning"] = bool(ratio < st.session_state["priceiq_guardrails"]["size_ratio_min"] or ratio > st.session_state["priceiq_guardrails"]["size_ratio_max"])
+            if bool(enriched.loc[group.index, "size_ratio_warning"].any()):
                 enriched.loc[group.index, "status"] = enriched.loc[group.index, "status"].replace({"Pass": "Warning"})
                 enriched.loc[group.index, "reason"] = enriched.loc[group.index, "reason"].astype(str) + f" | 5GL/1GL ratio {ratio:.2f} outside configured range"
     enriched.drop(columns=["_size_family", "_size_type"], inplace=True)
