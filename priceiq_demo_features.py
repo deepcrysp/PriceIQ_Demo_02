@@ -10,6 +10,8 @@ DEFAULT_RULES = {
     "peer_variance_pct": 50.0,
     "size_ratio_min": 4.0,
     "size_ratio_max": 5.5,
+    "warn_above_retail": True,
+    "warn_above_bracket": True,
     "allow_zpra": True,
     "allow_zprp": False,
     "secondary_discount_pct": 3.0,
@@ -125,9 +127,9 @@ def evaluate_guardrails(source, rules=None):
             blocked = True
         if discount[i] > float(rules["maximum_discount_pct"]):
             flags.append(f"Discount exceeds limit ({discount[i]:.1f}%)")
-        if price.iloc[i] > df["mock_retail"].iloc[i]:
+        if rules.get("warn_above_retail", True) and price.iloc[i] > df["mock_retail"].iloc[i]:
             flags.append("Agreement price above retail; POS review")
-        if price.iloc[i] > df["mock_bracket"].iloc[i]:
+        if rules.get("warn_above_bracket", True) and price.iloc[i] > df["mock_bracket"].iloc[i]:
             flags.append("Above customer bracket price")
         if peer_var[i] > float(rules["peer_variance_pct"]):
             flags.append(f"Peer variance exceeds {rules['peer_variance_pct']:.0f}% within region")
@@ -173,8 +175,8 @@ def render_guardrail_settings():
             peer = st.slider("Peer variance threshold (%)", 5, 150, int(current["peer_variance_pct"]), disabled=not editable)
             stack_cap = st.slider("Maximum combined stacked discount (%)", 0, 80, int(current["stacking_discount_cap_pct"]), disabled=not editable)
         with c2:
-            above_retail = st.checkbox("Warn when agreement is above retail", value=True, disabled=True)
-            above_bracket = st.checkbox("Warn when agreement is above bracket", value=True, disabled=True)
+            above_retail = st.checkbox("Warn when agreement is above retail", value=bool(current["warn_above_retail"]), disabled=not editable)
+            above_bracket = st.checkbox("Warn when agreement is above bracket", value=bool(current["warn_above_bracket"]), disabled=not editable)
             size_min = st.number_input("5GL / 1GL minimum ratio", 1.0, 10.0, float(current["size_ratio_min"]), 0.1, disabled=not editable)
             size_max = st.number_input("5GL / 1GL maximum ratio", 1.0, 12.0, float(current["size_ratio_max"]), 0.1, disabled=not editable)
             allow_zpra = st.checkbox("Allow ZPRA secondary discount", value=bool(current["allow_zpra"]), disabled=not editable)
@@ -186,6 +188,7 @@ def render_guardrail_settings():
             "minimum_margin_pct": float(minimum), "maximum_discount_pct": float(max_discount),
             "peer_variance_pct": float(peer), "stacking_discount_cap_pct": float(stack_cap),
             "size_ratio_min": float(size_min), "size_ratio_max": float(size_max),
+            "warn_above_retail": bool(above_retail), "warn_above_bracket": bool(above_bracket),
             "allow_zpra": bool(allow_zpra), "allow_zprp": bool(allow_zprp),
             "secondary_discount_pct": float(secondary),
         }
