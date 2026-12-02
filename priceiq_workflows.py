@@ -202,7 +202,9 @@ def render_price_change_workflow(df):
         if view.empty: st.warning("No agreements match this selection. Try All agreements or another expiry bucket.")
         else:
             view.insert(0,"Select",False)
-            edited=st.data_editor(view[["Select","customer","material","unit","agreement_value","valid_from","valid_to","region","district","sales_rep","agreement_id"]],hide_index=True,use_container_width=True,disabled=[c for c in view.columns if c!="Select"],key="wf_select_grid")
+            selection_columns = ["Select","customer","material","unit","agreement_value","valid_from","valid_to","region","district","sales_rep","agreement_id","retail_price","bracket_price","expo_price","product_cost","secondary_discount_pct","peer_median"]
+            selection_columns = [c for c in selection_columns if c in view.columns]
+            edited=st.data_editor(view[selection_columns],hide_index=True,use_container_width=True,disabled=[c for c in selection_columns if c!="Select"],key="wf_select_grid")
             selected=edited[edited["Select"]]
             if st.button("Use selected agreements",type="primary",disabled=selected.empty):
                 batch=selected.drop(columns=["Select"]).copy()
@@ -278,10 +280,20 @@ def render_price_change_workflow(df):
                 if not flagged.empty:
                     idx=st.selectbox("Flagged record",flagged.index.tolist(),format_func=lambda i:f"{checked.loc[i,'customer']} / {checked.loc[i,'material']}")
                     comment=st.text_area("Reviewer comment",key=f"wf_comment_{idx}")
-                    if st.button("Accept warning with comment"):
+                    review_action = st.radio("Review decision", ["Accept warning with comment", "Return line for correction"], horizontal=True, key=f"wf_review_action_{idx}")
+                    if st.button("Record review decision"):
                         st.session_state["priceiq_reviewer_comments"][str(idx)]=comment
-                        st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Reviewed flag","line":str(idx),"comment":comment})
-                        st.success("Review comment recorded. Blocks remain blocked; a comment does not override a hard block.")
+                        if review_action.startswith("Accept") and checked.loc[idx, "status"] == "Warning":
+                            checked.loc[idx, "status"] = "Warning accepted"
+                            st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Accepted warning","line":str(idx),"comment":comment})
+                        elif review_action.startswith("Return"):
+                            checked.loc[idx, "status"] = "Returned"
+                            checked.loc[idx, "reason"] = str(checked.loc[idx, "reason"]) + " | Returned for correction"
+                            st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Returned line","line":str(idx),"comment":comment})
+                        else:
+                            st.warning("Hard blocks cannot be accepted. Return the line or correct the price.")
+                        st.session_state["priceiq_batch"] = checked
+                        st.success("Review decision recorded.")
                 else: st.success("No flags to review.")
     elif step.startswith("5."):
         batch=st.session_state.get("priceiq_batch")
@@ -291,6 +303,7 @@ def render_price_change_workflow(df):
             price_delta=(pd.to_numeric(batch["new_price"],errors="coerce")-pd.to_numeric(batch["agreement_value"],errors="coerce")).fillna(0)
             a,b,c=st.columns(3); a.metric("Records",len(batch)); b.metric("Total price impact",f"{price_delta.sum():,.2f}"); c.metric("Flags",int(batch["status"].isin(["Warning","Block"]).sum()))
             st.dataframe(batch[["customer","material","agreement_value","new_price","status"]],hide_index=True,use_container_width=True)
+            approver = st.selectbox("Approver", ["Adriane Neal", "Pricing Director (demo)"])
             comment=st.text_area("Submission / approver comments")
             c1,c2,c3=st.columns(3)
             if c1.button("Submit batch for approval",type="primary"):
@@ -301,7 +314,7 @@ def render_price_change_workflow(df):
                 if (batch.get("status",pd.Series(dtype=str))=="Block").any(): st.error("Batch contains blocked lines. Resolve them before approval.")
                 else:
                     st.session_state["priceiq_batch_state"]="Approved"
-                    st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Approved","who":st.session_state["priceiq_role"],"comment":comment})
+                    st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Approved","who":approver,"comment":comment})
                     st.success("Batch approved in the demo workflow.")
             if c3.button("Reject / return batch"):
                 st.session_state["priceiq_batch_state"]="Returned"
