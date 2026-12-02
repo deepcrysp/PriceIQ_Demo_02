@@ -148,6 +148,7 @@ def evaluate_guardrails(source, rules=None):
     df["mock_margin_pct"] = np.round(margin, 1)
     df["mock_discount_pct"] = np.round(discount, 1)
     df["mock_peer_variance_pct"] = np.round(peer_var, 1)
+    df["mock_peer_median"] = peer_median
     df["mock_bracket_gap_pct"] = np.round(bracket_gap, 1)
     df["mock_stacked_net_price"] = np.round(stacked_net, 2)
     df["mock_stacked_margin_pct"] = np.round(stacked_margin, 1)
