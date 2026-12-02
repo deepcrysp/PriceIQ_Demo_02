@@ -757,7 +757,6 @@ pages = [
     "Expiry & Renewals",
     "Price Benchmark",
     "Customer Profile",
-    "Margin Guardrail Sandbox",
     "Data Readiness",
     "Global Guardrail Settings",
     "Price Change Workflow",
@@ -1171,6 +1170,8 @@ elif page == "Agreement Explorer":
         "guardrail_reason",
         "mock_retail",
         "mock_bracket",
+        "mock_discount_pct",
+        "mock_bracket_gap_pct",
     ]
 
     st.caption("Retail and bracket values are MOCK demo assumptions, not SAP ZRPM/ZCPG extracts.")
@@ -1203,6 +1204,8 @@ elif page == "AI Anomaly Detection":
         anomaly_df[col] = guarded[col]
     rule_flags = anomaly_df["guardrail_status"].isin(["Warning", "Block"])
     anomaly_df.loc[rule_flags, "is_anomaly"] = True
+    anomaly_df.loc[anomaly_df["guardrail_status"] == "Warning", "severity"] = "Medium"
+    anomaly_df.loc[anomaly_df["guardrail_status"] == "Block", "severity"] = "High"
     anomaly_df.loc[rule_flags, "anomaly_type"] = anomaly_df.loc[rule_flags, "anomaly_type"].astype(str) + "; Global guardrail"
     anomaly_df.loc[rule_flags, "anomaly_reason"] = anomaly_df.loc[rule_flags, "anomaly_reason"].astype(str) + "; " + anomaly_df.loc[rule_flags, "guardrail_reason"].astype(str)
     flagged = anomaly_df[anomaly_df["is_anomaly"]].copy()
