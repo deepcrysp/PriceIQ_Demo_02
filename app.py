@@ -1824,6 +1824,8 @@ elif page == "Pricing Opportunity Finder":
             "guardrail_reason": "Guardrail Reason",
             "mock_retail": "Retail (MOCK)",
             "mock_bracket": "Bracket (MOCK)",
+            "mock_discount_pct": "Gap to Retail (%)",
+            "mock_bracket_gap_pct": "Gap to Bracket (%)",
         }).copy()
 
         display["Below Peer Median (%)"] = (
