@@ -311,7 +311,7 @@ def render_price_change_workflow(df):
                 st.session_state["priceiq_batch_state"]="Submitted"
                 st.success("Batch submitted in the demo workflow.")
             if c2.button("Approve batch"):
-                if (batch.get("status",pd.Series(dtype=str))=="Block").any(): st.error("Batch contains blocked lines. Resolve them before approval.")
+                if batch.get("status",pd.Series(dtype=str)).isin(["Block","Returned","Excluded — Hold requested"]).any(): st.error("Batch contains blocked, returned, or held lines. Resolve or remove them before approval.")
                 else:
                     st.session_state["priceiq_batch_state"]="Approved"
                     st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Approved","who":approver,"comment":comment})
