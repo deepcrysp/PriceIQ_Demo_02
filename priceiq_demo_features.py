@@ -228,7 +228,9 @@ def render_price_change_workflow(source):
     scoped = demo[demo["region"].fillna("Unknown").astype(str).isin(regions) & demo["district"].fillna("Unknown").astype(str).isin(districts) & demo["sales_rep"].fillna("Unknown").astype(str).isin(reps)].copy()
 
     if step == step_labels[0]:
-        bucket = st.selectbox("Expiry bucket", ["Next 30 days", "31–60 days", "61–90 days", "All expiring"])
+        bucket_options = ["Next 30 days", "31–60 days", "61–90 days", "All expiring"]
+        initial_bucket = st.session_state.pop("wf_initial_bucket", "Next 30 days")
+        bucket = st.selectbox("Expiry bucket", bucket_options, index=bucket_options.index(initial_bucket) if initial_bucket in bucket_options else 0, key="wf_expiry_bucket")
         if bucket == "Next 30 days": scoped = scoped[scoped["days_to_expiry"].between(0,30)]
         elif bucket == "31–60 days": scoped = scoped[scoped["days_to_expiry"].between(31,60)]
         elif bucket == "61–90 days": scoped = scoped[scoped["days_to_expiry"].between(61,90)]
@@ -315,11 +317,24 @@ def render_price_change_workflow(source):
             out["Guardrail"] = checked["guardrail_status"].values
             out["Reason"] = checked["guardrail_reason"].values
             out["Mock margin %"] = checked["mock_margin_pct"].values
-            st.dataframe(out, hide_index=True, use_container_width=True)
-            w["checked_batch"] = out.to_dict("records")
-            st.caption("All retail, bracket, cost and Expo values used here are mocked because the supplied agreement extract does not contain them.")
+            out["Reviewer action"] = "Pending"
+            out["Reviewer comment"] = ""
+            st.caption("Open a flagged line, accept with a comment, or send it back. These decisions are demo-session only.")
+            reviewed = st.data_editor(
+                out, hide_index=True, use_container_width=True,
+                disabled=[c for c in out.columns if c not in ["Reviewer action", "Reviewer comment"]],
+                column_config={
+                    "Reviewer action": st.column_config.SelectboxColumn(
+                        "Reviewer action", options=["Pending", "Accept with comment", "Send back"]
+                    ),
+                    "Reviewer comment": st.column_config.TextColumn("Reviewer comment"),
+                },
+                key="wf_guardrail_review_grid",
+            )
+            w["checked_batch"] = reviewed.to_dict("records")
+            st.caption("Retail, bracket, cost and Expo fields are mocked because the supplied extract does not contain ZRPM, ZCPG, Expo or cost data.")
             if st.button("Mark checks complete"):
-                st.success(f"Checks complete: {(out['Guardrail']=='Pass').sum()} Pass, {(out['Guardrail']=='Warning').sum()} Warning, {(out['Guardrail']=='Block').sum()} Block.")
+                st.success(f"Checks complete: {(reviewed['Guardrail']=='Pass').sum()} Pass, {(reviewed['Guardrail']=='Warning').sum()} Warning, {(reviewed['Guardrail']=='Block').sum()} Block. Reviewer decisions saved in this session.")
     elif step == step_labels[4]:
         batch = pd.DataFrame(w.get("checked_batch", []))
         if batch.empty:
@@ -356,15 +371,27 @@ def render_price_change_workflow(source):
         else:
             st.warning("Mock only: no SAP API is connected and no SAP records will be created.")
             if st.button("Simulate posting to SAP", type="primary"):
+                blocked = batch[batch.get("Guardrail", pd.Series("Pass", index=batch.index)) == "Block"].copy()
                 posted = batch[batch.get("Guardrail", pd.Series("Pass", index=batch.index)) != "Block"].copy()
                 posted["Posting status"] = "Success"
                 posted["New condition record"] = [f"9{10000000+i}" for i in range(len(posted))]
+                blocked["Posting status"] = "Failed - guardrail block"
+                blocked["New condition record"] = ""
                 st.session_state.priceiq_workflow["posted"] = posted.to_dict("records")
-                st.success(f"Simulated {len(posted)} successful postings. No live SAP update occurred.")
+                st.session_state.priceiq_workflow["failed"] = blocked.to_dict("records")
+                st.success(f"Simulated posting complete. Success: {len(posted):,}; failures: {len(blocked):,}. No live SAP update occurred.")
             posted = pd.DataFrame(w.get("posted", []))
+            failed = pd.DataFrame(w.get("failed", []))
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Records posted (mock)", f"{len(posted):,}")
+            c2.metric("Successful", f"{len(posted):,}")
+            c3.metric("Failed", f"{len(failed):,}")
             if not posted.empty:
-                st.metric("Records posted (mock)", f"{len(posted):,}")
+                st.subheader("Successful postings and new condition records")
                 st.dataframe(posted, hide_index=True, use_container_width=True)
+            if not failed.empty:
+                st.subheader("Failed records")
+                st.dataframe(failed, hide_index=True, use_container_width=True)
 
 def add_guardrail_badges(source):
     return evaluate_guardrails(source)
