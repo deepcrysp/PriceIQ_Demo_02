@@ -384,9 +384,50 @@ try:
             st.stop()
         raw_df = pd.concat(frames, ignore_index=True)
         raw_df = raw_df.reset_index(drop=True)
+        # Optional ZSVU rep-to-region/district extract. Join by PE partner employee number.
+        region_file = st.sidebar.file_uploader(
+            "Optional ZSVU region mapping (CSV or Excel)",
+            type=["csv", "xlsx", "xls"],
+            accept_multiple_files=False,
+            key="priceiq_region_mapping",
+            help="Expected fields: EmplNo / employee_no, region and district.",
+        )
+        if region_file is not None:
+            try:
+                if region_file.name.lower().endswith(".csv"):
+                    region_map = pd.read_csv(region_file, dtype=str)
+                else:
+                    region_map = pd.read_excel(region_file, dtype=str)
+                region_map.columns = [normalize_column_name(c) for c in region_map.columns]
+                mapping_aliases = {
+                    "employee_no": ["employee_no", "emplno", "employee_number"],
+                    "region": ["region", "sales_region"],
+                    "district": ["district", "sales_district"],
+                }
+                for target, aliases in mapping_aliases.items():
+                    if target not in region_map.columns:
+                        source_col = next((x for x in aliases if x in region_map.columns), None)
+                        if source_col:
+                            region_map.rename(columns={source_col: target}, inplace=True)
+                if not {"employee_no", "region", "district"}.issubset(region_map.columns):
+                    st.sidebar.error("Region mapping needs EmplNo, Region and District columns.")
+                else:
+                    region_map = region_map[["employee_no", "region", "district"]].drop_duplicates("employee_no")
+                    raw_df["employee_no"] = raw_df["employee_no"].astype(str).str.strip()
+                    region_map["employee_no"] = region_map["employee_no"].astype(str).str.strip()
+                    raw_df = raw_df.drop(columns=["region", "district"], errors="ignore").merge(region_map, on="employee_no", how="left")
+                    st.sidebar.success(f"Applied ZSVU mapping to {raw_df['region'].notna().sum():,} records.")
+            except Exception as map_error:
+                st.sidebar.error(f"Could not apply region mapping: {map_error}")
+        # The A933 PE partner-function employee number is the assigned rep lookup key.
+        if "partner_function" in raw_df.columns and "employee_no" in raw_df.columns:
+            pe_rows = raw_df["partner_function"].astype(str).str.upper().eq("PE")
+            missing_rep = raw_df["sales_rep"].isin(["Unassigned", "Unknown", "", "nan"])
+            raw_df.loc[pe_rows & missing_rep, "sales_rep"] = raw_df.loc[pe_rows & missing_rep, "employee_no"]
+        raw_df = raw_df.reset_index(drop=True)
         raw_df["_row_id"] = np.arange(len(raw_df))
         st.sidebar.success(f"Using {len(frames)} file(s), {len(raw_df):,} rows.")
-        st.sidebar.caption("Uploads are session-only and are not stored in GitHub.")
+        st.sidebar.caption("Uploads and mappings are session-only and are not stored in GitHub.")
     else:
         data_file = find_data_file()
         if data_file is None:
