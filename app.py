@@ -335,57 +335,60 @@ def load_data(file_path, modified_time):
 # DATA SOURCE: SESSION UPLOAD OR REPOSITORY DEFAULT
 # ============================================================
 
-st.sidebar.markdown("### Data source")
-uploaded_files = st.sidebar.file_uploader(
-    "Upload agreement data (CSV or Excel)",
-    type=["csv", "xlsx", "xls"],
-    accept_multiple_files=True,
-    help="Upload one or more SAP agreement extracts. Files remain in this browser session only.",
-)
-
-def read_uploaded_agreement(uploaded_file):
-    if uploaded_file.name.lower().endswith(".csv"):
-        frame = pd.read_csv(uploaded_file, low_memory=False)
-    else:
-        frame = pd.read_excel(uploaded_file)
-    if frame.empty:
-        raise ValueError(f"{uploaded_file.name} contains no rows.")
-    normalized = normalize_dataframe(frame)
-    normalized["source_file"] = uploaded_file.name
-    return normalized
-
-try:
-    if uploaded_files:
-        frames = []
-        for uploaded_file in uploaded_files:
-            try:
-                frames.append(read_uploaded_agreement(uploaded_file))
-            except Exception as upload_error:
-                st.sidebar.error(f"{uploaded_file.name}: {upload_error}")
-        if not frames:
-            st.error("No uploaded files could be read. Check file format and column headers.")
-            st.stop()
-        raw_df = pd.concat(frames, ignore_index=True)
-        raw_df = raw_df.reset_index(drop=True)
-        raw_df["_row_id"] = np.arange(len(raw_df))
-        st.sidebar.success(f"Using {len(frames)} file(s), {len(raw_df):,} rows.")
-        st.sidebar.caption("Uploads are session-only and are not stored in GitHub.")
-    else:
-        data_file = find_data_file()
-        if data_file is None:
-            st.info("Upload a CSV or Excel agreement extract in the sidebar to begin.")
-            st.stop()
-        raw_df = load_data(str(data_file), data_file.stat().st_mtime)
-        raw_df["source_file"] = data_file.name
-        st.sidebar.caption(f"Using repository data: {data_file.name}")
-except Exception as error:
-    st.error(f"Unable to load agreement data: {error}")
-    st.stop()
-
-if raw_df.empty:
-    st.warning("The agreement dataset is empty.")
-    st.stop()
-
+if st.session_state.get("priceiq_page_nav", "Executive Overview") != "Executive Overview":
+    st.sidebar.markdown("### Data source")
+    uploaded_files = st.sidebar.file_uploader(
+        "Upload agreement data (CSV or Excel)",
+        type=["csv", "xlsx", "xls"],
+        accept_multiple_files=True,
+        help="Upload one or more SAP agreement extracts. Files remain in this browser session only.",
+    )
+    
+    def read_uploaded_agreement(uploaded_file):
+        if uploaded_file.name.lower().endswith(".csv"):
+            frame = pd.read_csv(uploaded_file, low_memory=False)
+        else:
+            frame = pd.read_excel(uploaded_file)
+        if frame.empty:
+            raise ValueError(f"{uploaded_file.name} contains no rows.")
+        normalized = normalize_dataframe(frame)
+        normalized["source_file"] = uploaded_file.name
+        return normalized
+    
+    try:
+        if uploaded_files:
+            frames = []
+            for uploaded_file in uploaded_files:
+                try:
+                    frames.append(read_uploaded_agreement(uploaded_file))
+                except Exception as upload_error:
+                    st.sidebar.error(f"{uploaded_file.name}: {upload_error}")
+            if not frames:
+                st.error("No uploaded files could be read. Check file format and column headers.")
+                st.stop()
+            raw_df = pd.concat(frames, ignore_index=True)
+            raw_df = raw_df.reset_index(drop=True)
+            raw_df["_row_id"] = np.arange(len(raw_df))
+            st.sidebar.success(f"Using {len(frames)} file(s), {len(raw_df):,} rows.")
+            st.sidebar.caption("Uploads are session-only and are not stored in GitHub.")
+        else:
+            data_file = find_data_file()
+            if data_file is None:
+                st.info("Upload a CSV or Excel agreement extract in the sidebar to begin.")
+                st.stop()
+            raw_df = load_data(str(data_file), data_file.stat().st_mtime)
+            raw_df["source_file"] = data_file.name
+            st.sidebar.caption(f"Using repository data: {data_file.name}")
+    except Exception as error:
+        st.error(f"Unable to load agreement data: {error}")
+        st.stop()
+    
+    if raw_df.empty:
+        st.warning("The agreement dataset is empty.")
+        st.stop()
+    
+else:
+    uploaded_files = []
 
 # ============================================================
 # COMMON HELPERS
@@ -505,7 +508,6 @@ def get_material_unit_dispersion(df, minimum_records=5):
 # ANOMALY DETECTION ENGINE
 # ============================================================
 
-@st.cache_data(show_spinner="Running pricing anomaly detection...")
 def detect_anomalies(source_df):
     """
     Detect unusual agreement records using:
@@ -918,6 +920,7 @@ page = st.sidebar.radio(
     "Navigation",
     pages,
     index=0,
+    key="priceiq_page_nav",
 )
 
 st.sidebar.divider()
@@ -956,6 +959,10 @@ filtered_df = filtered_by_region[
         selected_districts
     )
 ].copy()
+
+rep_options = sorted(filtered_df["sales_rep"].dropna().astype(str).unique().tolist())
+selected_reps = st.sidebar.multiselect("Sales Rep", rep_options, default=rep_options)
+filtered_df = filtered_df[filtered_df["sales_rep"].astype(str).isin(selected_reps)].copy()
 
 st.sidebar.divider()
 
@@ -1778,7 +1785,7 @@ elif page == "Pricing Opportunity Finder":
 
     customer_material = (
         data.groupby(
-            ["material", "unit", "customer"],
+            ["material", "unit", "region", "customer"],
             dropna=False,
         )
         .agg(
@@ -1791,8 +1798,8 @@ elif page == "Pricing Opportunity Finder":
 
     result_rows = []
 
-    for (material, unit), group in customer_material.groupby(
-        ["material", "unit"],
+    for (material, unit, region), group in customer_material.groupby(
+        ["material", "unit", "region"],
         sort=False,
     ):
 
@@ -1832,6 +1839,7 @@ elif page == "Pricing Opportunity Finder":
             result_rows.append({
                 "material": material,
                 "unit": unit,
+                "region": region,
                 "customer": row.customer,
                 "customer_value": customer_value,
                 "peer_median": peer_median,
@@ -1924,6 +1932,7 @@ elif page == "Pricing Opportunity Finder":
         display = candidates.rename(columns={
             "material": "Material",
             "unit": "Unit",
+            "region": "Region",
             "customer": "Customer",
             "customer_value": "Customer Median Agreement Value",
             "peer_median": "Other-Customer Median Value",
