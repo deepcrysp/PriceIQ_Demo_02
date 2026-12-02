@@ -348,7 +348,7 @@ pages = [
 page = st.sidebar.radio("Navigation", pages, index=0)
 
 uploaded_files = None
-if page == "Uploaded Data Preview":
+if page != "Executive Overview":
     st.sidebar.markdown("### Data source")
     uploaded_files = st.sidebar.file_uploader(
         "Upload agreement data (CSV or Excel)",
@@ -792,6 +792,8 @@ st.sidebar.divider()
 init_workflow_state()
 def add_global_guardrail_results(source):
     enriched = enrich_demo_pricing(source)
+    if {"region", "material", "unit", "agreement_value"}.issubset(enriched.columns):
+        enriched["peer_median"] = enriched.groupby(["region", "material", "unit"])["agreement_value"].transform("median")
     checks = pd.DataFrame([evaluate_line(row) for _, row in enriched.iterrows()], index=enriched.index)
     for col in checks.columns:
         enriched[col] = checks[col]
@@ -1774,7 +1776,9 @@ elif page == "Pricing Opportunity Finder":
 
     else:
 
-        enriched_candidates = enrich_demo_pricing(candidates)
+        enriched_candidates = candidates.copy()
+        enriched_candidates["agreement_value"] = enriched_candidates["customer_value"]
+        enriched_candidates = enrich_demo_pricing(enriched_candidates)
         enriched_candidates["peer_median"] = enriched_candidates["customer_value"]
         checks = pd.DataFrame([evaluate_line(row) for _, row in enriched_candidates.iterrows()], index=enriched_candidates.index)
         for col in checks.columns:
