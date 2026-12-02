@@ -219,7 +219,7 @@ def render_price_change_workflow(df):
         if view.empty: st.warning("No agreements match this selection. Try All agreements or another expiry bucket.")
         else:
             view.insert(0,"Select",False)
-            selection_columns = ["Select","customer","material","unit","agreement_value","valid_from","valid_to","region","district","sales_rep","agreement_id","retail_price","bracket_price","expo_price","product_cost","secondary_discount_pct","peer_median"]
+            selection_columns = ["Select","customer","material","unit","agreement_value","valid_from","valid_to","region","district","sales_rep","agreement_id","retail_price","bracket_price","expo_price","product_cost","secondary_discount_pct","peer_median","size_ratio_warning"]
             selection_columns = [c for c in selection_columns if c in view.columns]
             edited=st.data_editor(view[selection_columns],hide_index=True,use_container_width=True,disabled=[c for c in selection_columns if c!="Select"],key="wf_select_grid")
             selected=edited[edited["Select"]]
@@ -260,9 +260,13 @@ def render_price_change_workflow(df):
             pct=st.number_input("Bulk price increase (%)",0.0,100.0,3.0,.5)
             effective=st.date_input("New effective date",value=date.today())
             st.caption("Hold exclusions are demo inputs. Confirm with Sales Admin before using any real price action.")
-            holds=st.text_input("Hold customer/material keys (comma-separated)",help="Example: CUST123|MAT456, CUST777|MAT888")
-            hold_keys={x.strip() for x in holds.split(",") if x.strip()}
-            batch["hold_requested_by"] = batch.apply(lambda r: "Sales rep / DSM (demo hold)" if f"{r['customer']}|{r['material']}" in hold_keys else "",axis=1)
+            holds=st.text_input("Hold keys and requester (comma-separated)",help="Example: CUST123|MAT456|Jane Smith, CUST777|MAT888|DSM")
+            hold_map={}
+            for item in holds.split(","):
+                parts=[p.strip() for p in item.split("|")]
+                if len(parts)>=2:
+                    hold_map[f"{parts[0]}|{parts[1]}"] = parts[2] if len(parts)>=3 and parts[2] else "Sales rep / DSM (demo)"
+            batch["hold_requested_by"] = batch.apply(lambda r: hold_map.get(f"{r['customer']}|{r['material']}", ""),axis=1)
             apply_mask=batch["material"].astype(str).isin(sku)&batch["hold_requested_by"].eq("")
             batch.loc[apply_mask,"new_price"]=batch.loc[apply_mask,"agreement_value"]*(1+pct/100)
             batch.loc[apply_mask,"valid_from"]=pd.Timestamp(effective)
@@ -324,11 +328,14 @@ def render_price_change_workflow(df):
             comment=st.text_area("Submission / approver comments")
             c1,c2,c3=st.columns(3)
             if c1.button("Submit batch for approval",type="primary"):
-                st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Submitted for approval","who":st.session_state["priceiq_role"],"comment":comment})
-                st.session_state["priceiq_batch_state"]="Submitted"
-                st.success("Batch submitted in the demo workflow.")
+                if batch.get("status",pd.Series(dtype=str)).isin(["Block","Warning","Returned","Excluded — Hold requested"]).any():
+                    st.error("Resolve or review all warnings and remove blocked, returned or held lines before submitting.")
+                else:
+                    st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Submitted for approval","who":st.session_state["priceiq_role"],"comment":comment})
+                    st.session_state["priceiq_batch_state"]="Submitted"
+                    st.success("Batch submitted in the demo workflow.")
             if c2.button("Approve batch"):
-                if batch.get("status",pd.Series(dtype=str)).isin(["Block","Returned","Excluded — Hold requested"]).any(): st.error("Batch contains blocked, returned, or held lines. Resolve or remove them before approval.")
+                if batch.get("status",pd.Series(dtype=str)).isin(["Block","Warning","Returned","Excluded — Hold requested"]).any(): st.error("Resolve or explicitly accept every warning, and remove blocked, returned or held lines before approval.")
                 else:
                     st.session_state["priceiq_batch_state"]="Approved"
                     st.session_state["priceiq_batch_audit"].append({"when":datetime.now().isoformat(timespec="seconds"),"action":"Approved","who":approver,"comment":comment})
