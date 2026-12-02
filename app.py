@@ -2792,7 +2792,7 @@ elif page == "Data Readiness":
 # ============================================================
 
 elif page == "Global Guardrail Settings":
-    render_guardrail_settings()
+    render_guardrail_settings(filtered_df)
 
 elif page == "Price Change Workflow":
     render_price_change_workflow(filtered_df)
