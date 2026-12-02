@@ -741,6 +741,26 @@ def detect_anomalies(source_df):
         axis=1,
     )
 
+    # Apply the same global rules used by agreement review and the workflow.
+    guarded = evaluate_global_guardrails(df)
+    df["guardrail_status"] = guarded["guardrail_status"].values
+    df["guardrail_reason"] = guarded["guardrail_reason"].values
+    df["retail_price"] = guarded["retail_price"].values
+    df["customer_bracket_price"] = guarded["customer_bracket_price"].values
+    df["regional_peer_median"] = guarded["regional_peer_median"].values
+    df["is_anomaly"] = df["is_anomaly"] | (df["guardrail_status"] != "Pass")
+    df.loc[df["guardrail_status"] == "Block", "severity"] = "High"
+    df.loc[(df["guardrail_status"] == "Warning") & (df["severity"] == "Normal"), "severity"] = "Medium"
+    df["anomaly_type"] = np.where(
+        df["guardrail_status"] != "Pass",
+        df["anomaly_type"].astype(str) + "; Global guardrail",
+        df["anomaly_type"],
+    )
+    df["anomaly_reason"] = np.where(
+        df["guardrail_status"] != "Pass",
+        df["anomaly_reason"].astype(str) + " " + df["guardrail_reason"].astype(str),
+        df["anomaly_reason"],
+    )
     return df
 
 
@@ -892,7 +912,6 @@ pages = [
     "Bulk Price Change Workflow",
     "Guardrail Settings",
     "Uploaded Data Preview",
-    "Guardrail Settings",
 ]
 
 page = st.sidebar.radio(
