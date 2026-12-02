@@ -2906,21 +2906,6 @@ elif page == "Uploaded Data Preview":
 
 
 # ============================================================
-# FOOTER
-# ============================================================
-
-st.sidebar.divider()
-
-st.sidebar.caption(
-    "Dunn-Edwards | PriceIQ Customer POC"
-)
-
-st.sidebar.caption(
-    "Pricing Intelligence & Margin Governance"
-)
-
-
-# ============================================================
 # GUARDRAIL SETTINGS
 # ============================================================
 
@@ -3201,5 +3186,22 @@ elif page == "Bulk Price Change Workflow":
                 c3.metric("Failures", 0)
                 st.dataframe(result[["customer", "material", "new_price", "posting_status", "new_condition_record"]].head(300), hide_index=True, use_container_width=True)
                 st.caption("Audit trail: submitted by, approver, timestamps and comments are retained in this browser session only.")
+
+# ============================================================
+# FOOTER
+# ============================================================
+
+st.sidebar.divider()
+
+st.sidebar.caption(
+    "Dunn-Edwards | PriceIQ Customer POC"
+)
+
+st.sidebar.caption(
+    "Pricing Intelligence & Margin Governance"
+)
+
+
+
 
 
