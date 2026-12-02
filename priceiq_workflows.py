@@ -131,6 +131,13 @@ def render_guardrail_settings():
     if not can_edit:
         st.info("Read-only view: switch to Pricing Manager to demonstrate authorized rule maintenance. Production access must use enterprise identity and RBAC.")
     rules = st.session_state["priceiq_guardrails"]
+    st.markdown("### Active pricing policy")
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Minimum margin", f"{rules['minimum_margin_pct']:.1f}%")
+    k2.metric("Max discount", f"{rules['maximum_discount_pct']:.1f}%")
+    k3.metric("Stacked discount cap", f"{rules['max_combined_discount_pct']:.1f}%")
+    k4.metric("Rule changes this session", len(st.session_state["priceiq_guardrail_audit"]))
+    st.info("These controls are shared with Agreement Explorer, anomaly review and the Price Change Workflow. Update a rule here, then re-run the relevant validation.")
     with st.form("guardrail_settings_form"):
         c1,c2,c3 = st.columns(3)
         with c1:
@@ -185,8 +192,10 @@ def _workflow_source(df):
 
 def render_price_change_workflow(df):
     init_state()
-    st.header("Price Change Workflow")
-    st.caption("Six-step demo workflow from agreement selection to simulated SAP posting. No live SAP connection is made.")
+    st.header("Sales Admin | Price Change Workbench")
+    st.caption("A guided six-step process for agreement selection, bulk price changes, guardrail review, approval and simulated SAP posting.")
+    st.warning("Demonstration environment: approval and SAP posting are simulated. Confirm commercial assumptions and source fields before using real pricing data.")
+    st.markdown("**Workflow:** 1. Identify agreements  →  2. Choose action  →  3. Bulk increase  →  4. Guardrail check  →  5. Approval  →  6. SAP posting")
     data = _workflow_source(df)
     today = pd.Timestamp.today().normalize()
     data["valid_to"] = pd.to_datetime(data["valid_to"], errors="coerce")
