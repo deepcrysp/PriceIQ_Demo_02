@@ -11,7 +11,7 @@ import streamlit as st
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 
-from priceiq_demo_features import init_state as init_demo_state, render_guardrail_settings, render_price_change_workflow, evaluate_guardrails
+from priceiq_demo_features import init_state as init_demo_state, render_guardrail_settings, render_price_change_workflow, evaluate_guardrails, apply_rep_region_lookup
 
 warnings.filterwarnings("ignore")
 
@@ -363,6 +363,8 @@ except Exception as error:
     st.error(f"Unable to load agreement data: {error}")
     st.stop()
 
+
+raw_df = apply_rep_region_lookup(raw_df)
 
 if raw_df.empty:
     st.warning("The agreement dataset is empty.")
