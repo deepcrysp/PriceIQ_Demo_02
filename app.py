@@ -12,6 +12,7 @@ import streamlit as st
 
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
+from priceiq_workflows import init_state as init_workflow_state, enrich_demo_pricing, evaluate_line, render_guardrail_settings, render_price_change_workflow
 
 warnings.filterwarnings("ignore")
 
@@ -220,6 +221,9 @@ COLUMN_ALIASES = {
         "product_description",
         "maktx",
     ],
+    "sales_rep": ["sales_rep", "assigned_rep", "rep_name"],
+    "employee_no": ["employee_no", "emplno", "employee_number", "personnel_number"],
+    "partner_function": ["partner_function", "parvw"],
 }
 
 
@@ -265,6 +269,9 @@ def normalize_dataframe(df):
         "agreement_id": "Not Available",
         "currency": "Not Provided",
         "description": "",
+        "sales_rep": "Unassigned",
+        "employee_no": "Unknown",
+        "partner_function": "Unknown",
     }
 
     for column, default_value in required_defaults.items():
@@ -331,13 +338,25 @@ def load_data(file_path, modified_time):
 # DATA SOURCE: SESSION UPLOAD OR REPOSITORY DEFAULT
 # ============================================================
 
-st.sidebar.markdown("### Data source")
-uploaded_files = st.sidebar.file_uploader(
-    "Upload agreement data (CSV or Excel)",
-    type=["csv", "xlsx", "xls"],
-    accept_multiple_files=True,
-    help="Upload one or more SAP agreement extracts. Files remain in this browser session only.",
-)
+pages = [
+    "Executive Overview", "Agreement Explorer", "AI Anomaly Detection",
+    "Pricing Intelligence", "Pricing Opportunity Finder", "Expiry & Renewals",
+    "Price Benchmark", "Customer Profile", "Guardrail Settings",
+    "Price Change Workflow", "Margin Guardrail Sandbox", "Data Readiness",
+    "Uploaded Data Preview",
+]
+page = st.sidebar.radio("Navigation", pages, index=0)
+
+uploaded_files = None
+if page == "Uploaded Data Preview":
+    st.sidebar.markdown("### Data source")
+    uploaded_files = st.sidebar.file_uploader(
+        "Upload agreement data (CSV or Excel)",
+        type=["csv", "xlsx", "xls"],
+        accept_multiple_files=True,
+        help="Upload one or more SAP agreement extracts. Files remain in this browser session only.",
+        key="priceiq_agreement_upload",
+    )
 
 def read_uploaded_agreement(uploaded_file):
     if uploaded_file.name.lower().endswith(".csv"):
@@ -760,62 +779,26 @@ st.sidebar.caption(
     f"Loaded records: {len(raw_df):,}"
 )
 
-pages = [
-    "Executive Overview",
-    "Agreement Explorer",
-    "AI Anomaly Detection",
-    "Pricing Intelligence",
-    "Pricing Opportunity Finder",
-    "Expiry & Renewals",
-    "Price Benchmark",
-    "Customer Profile",
-    "Margin Guardrail Sandbox",
-    "Data Readiness",
-    "Uploaded Data Preview",
-]
-
-page = st.sidebar.radio(
-    "Navigation",
-    pages,
-    index=0,
-)
-
 st.sidebar.divider()
 st.sidebar.subheader("Data Filters")
-
-region_options = sorted(
-    raw_df["region"].dropna().astype(str).unique().tolist()
-)
-
-selected_regions = st.sidebar.multiselect(
-    "Region",
-    region_options,
-    default=region_options,
-)
-
-filtered_by_region = raw_df[
-    raw_df["region"].astype(str).isin(selected_regions)
-].copy()
-
-district_options = sorted(
-    filtered_by_region["district"]
-    .dropna()
-    .astype(str)
-    .unique()
-    .tolist()
-)
-
-selected_districts = st.sidebar.multiselect(
-    "District",
-    district_options,
-    default=district_options,
-)
-
-filtered_df = filtered_by_region[
-    filtered_by_region["district"].astype(str).isin(
-        selected_districts
-    )
-].copy()
+region_options = sorted(raw_df["region"].dropna().astype(str).unique().tolist())
+selected_regions = st.sidebar.multiselect("Region", region_options, default=region_options)
+filtered_by_region = raw_df[raw_df["region"].astype(str).isin(selected_regions)].copy()
+district_options = sorted(filtered_by_region["district"].dropna().astype(str).unique().tolist())
+selected_districts = st.sidebar.multiselect("District", district_options, default=district_options)
+filtered_df = filtered_by_region[filtered_by_region["district"].astype(str).isin(selected_districts)].copy()
+rep_options = sorted(filtered_df["sales_rep"].fillna("Unassigned").astype(str).unique().tolist())
+selected_reps = st.sidebar.multiselect("Sales Rep", rep_options, default=rep_options)
+filtered_df = filtered_df[filtered_df["sales_rep"].fillna("Unassigned").astype(str).isin(selected_reps)].copy()
+st.sidebar.divider()
+init_workflow_state()
+def add_global_guardrail_results(source):
+    enriched = enrich_demo_pricing(source)
+    checks = pd.DataFrame([evaluate_line(row) for _, row in enriched.iterrows()], index=enriched.index)
+    for col in checks.columns:
+        enriched[col] = checks[col]
+    return enriched
+guardrail_df = add_global_guardrail_results(filtered_df)
 
 st.sidebar.divider()
 
@@ -2301,6 +2284,16 @@ elif page == "Customer Profile":
 # ============================================================
 # MARGIN GUARDRAIL SANDBOX
 # ============================================================
+
+elif page == "Guardrail Settings":
+    show_page_header("Guardrail Settings", "Shared pricing rules used across PriceIQ modules.")
+    render_guardrail_settings()
+
+elif page == "Price Change Workflow":
+    show_page_header("Price Change Workflow", "Bulk agreement changes with guardrail checks, approvals and simulated SAP posting.")
+    workflow_data = raw_df[raw_df["region"].astype(str).isin(selected_regions) & raw_df["district"].astype(str).isin(selected_districts)]
+    workflow_data = workflow_data[workflow_data["sales_rep"].fillna("Unassigned").astype(str).isin(selected_reps)]
+    render_price_change_workflow(workflow_data)
 
 elif page == "Margin Guardrail Sandbox":
 
