@@ -67,6 +67,28 @@ def evaluate_guardrails(source, rules=None):
     peer_var = np.where(peer_median > 0, (price / peer_median - 1).abs() * 100, 0)
 
     statuses, reasons = [], []
+    secondary_rate = (
+        float(rules["secondary_discount_pct"]) / 100
+        if rules.get("allow_zpra") or rules.get("allow_zprp") else 0.0
+    )
+    stacked_base = np.minimum.reduce([
+        df["mock_bracket"].to_numpy(dtype=float),
+        price.to_numpy(dtype=float),
+        df["mock_expo"].to_numpy(dtype=float),
+    ])
+    stacked_net = stacked_base * (1 - secondary_rate)
+    stacked_discount = np.where(retail.to_numpy() > 0, (1 - stacked_net / retail.to_numpy()) * 100, 0)
+    stacked_margin = np.where(stacked_net > 0, (stacked_net - cost.to_numpy()) / stacked_net * 100, -100)
+
+    # 5GL / 1GL price-size consistency check by customer and material.
+    size_ratio = pd.Series(np.nan, index=df.index, dtype=float)
+    if {"unit", "customer", "material"}.issubset(df.columns):
+        for (_, _), grp in df.groupby(["customer", "material"], dropna=False):
+            one = grp[grp["unit"].astype(str).str.upper().isin(["1GL", "1 GAL", "1GAL"])]["agreement_value"].median()
+            five = grp[grp["unit"].astype(str).str.upper().isin(["5GL", "5 GAL", "5GAL"])]["agreement_value"].median()
+            if pd.notna(one) and one > 0 and pd.notna(five):
+                size_ratio.loc[grp.index] = five / one
+
     for i in range(len(df)):
         flags = []
         blocked = False
@@ -81,6 +103,16 @@ def evaluate_guardrails(source, rules=None):
             flags.append("Above customer bracket price")
         if peer_var[i] > float(rules["peer_variance_pct"]):
             flags.append(f"Peer variance exceeds {rules['peer_variance_pct']:.0f}% within region")
+        if stacked_margin[i] < float(rules["minimum_margin_pct"]):
+            flags.append(f"Stacked net price below margin floor ({stacked_margin[i]:.1f}%)")
+            blocked = True
+        if stacked_discount[i] > float(rules["stacking_discount_cap_pct"]):
+            flags.append(f"Stacked discount exceeds combined cap ({stacked_discount[i]:.1f}%)")
+            blocked = True
+        if pd.notna(size_ratio.iloc[i]) and not (
+            float(rules["size_ratio_min"]) <= size_ratio.iloc[i] <= float(rules["size_ratio_max"])
+        ):
+            flags.append(f"5GL / 1GL size ratio outside {rules['size_ratio_min']:.1f}–{rules['size_ratio_max']:.1f}x")
         statuses.append("Block" if blocked else ("Warning" if flags else "Pass"))
         reasons.append("; ".join(flags) if flags else "Within configured demo guardrails")
     df["guardrail_status"] = statuses
@@ -89,6 +121,10 @@ def evaluate_guardrails(source, rules=None):
     df["mock_discount_pct"] = np.round(discount, 1)
     df["mock_peer_variance_pct"] = np.round(peer_var, 1)
     df["mock_bracket_gap_pct"] = np.round(bracket_gap, 1)
+    df["mock_stacked_net_price"] = np.round(stacked_net, 2)
+    df["mock_stacked_margin_pct"] = np.round(stacked_margin, 1)
+    df["mock_stacked_discount_pct"] = np.round(stacked_discount, 1)
+    df["mock_size_ratio"] = size_ratio.round(2)
     return df
 
 def render_guardrail_settings():
