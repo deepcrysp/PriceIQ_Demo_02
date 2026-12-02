@@ -1153,6 +1153,10 @@ elif page == "Agreement Explorer":
     st.metric("Matching Agreement Records", f"{len(data):,}")
 
     data = evaluate_guardrails(data)
+    g1, g2, g3 = st.columns(3)
+    g1.metric("Guardrail Pass", f"{(data['guardrail_status'] == 'Pass').sum():,}")
+    g2.metric("Guardrail Warning", f"{(data['guardrail_status'] == 'Warning').sum():,}")
+    g3.metric("Guardrail Block", f"{(data['guardrail_status'] == 'Block').sum():,}")
     display_columns = [
         "agreement_id",
         "agreement_type",
