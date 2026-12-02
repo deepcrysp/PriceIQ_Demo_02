@@ -3148,6 +3148,12 @@ elif page == "Bulk Price Change Workflow":
                 if st.button("Preview extension", key="wf_extend_preview"):
                     batch = selected.copy()
                     batch["new_valid_to"] = pd.Timestamp(new_valid_to)
+                    batch["as_is_price"] = pd.to_numeric(batch["agreement_value"], errors="coerce").fillna(0)
+                    batch["new_price"] = batch["as_is_price"]
+                    batch["retail_price"] = batch["as_is_price"] * 1.18
+                    batch["bracket_price"] = batch["retail_price"] * 0.92
+                    batch["expo_price"] = batch["retail_price"] * 0.95
+                    batch["product_cost"] = batch["as_is_price"] * 0.55
                     st.session_state["priceiq_workflow_batch"] = batch
                     st.success(f"Prepared extension preview for {len(batch)} agreements.")
             else:
@@ -3196,8 +3202,6 @@ elif page == "Bulk Price Change Workflow":
         batch = st.session_state.get("priceiq_workflow_batch")
         if batch is None or batch.empty:
             st.info("Prepare a price or extension batch in Step 2 or Step 3.")
-        elif "new_price" not in batch.columns:
-            st.info("This batch is an extension-only action. Choose Update price or prepare a bulk increase to run price guardrails.")
         else:
             checked = workflow_line_checks(batch)
             st.dataframe(checked[["customer", "material", "unit", "as_is_price", "new_price", "check_status", "check_reason", "hold_note"]].head(300), hide_index=True, use_container_width=True)
@@ -3210,12 +3214,18 @@ elif page == "Bulk Price Change Workflow":
                 st.subheader("Review flagged lines")
                 review_ids = st.multiselect("Select flagged rows to accept with comment", flags.index.tolist(), key="wf_accept_flag_ids")
                 review_comment = st.text_input("Reviewer comment", key="wf_review_comment")
-                if st.button("Accept selected flags", key="wf_accept_flags"):
-                    if not review_comment.strip():
-                        st.error("Enter a comment before accepting flags.")
-                    else:
-                        st.session_state["priceiq_workflow_review"] = {"rows": review_ids, "comment": review_comment, "reviewer": st.session_state.get("priceiq_guardrail_role", "Pricing Manager")}
-                        st.success("Selected flags accepted with reviewer comment (demo audit).")
+                rca, rcb = st.columns(2)
+                with rca:
+                    if st.button("Accept selected flags", key="wf_accept_flags"):
+                        if not review_comment.strip():
+                            st.error("Enter a comment before accepting flags.")
+                        else:
+                            st.session_state["priceiq_workflow_review"] = {"rows": review_ids, "comment": review_comment, "reviewer": st.session_state.get("priceiq_guardrail_role", "Pricing Manager")}
+                            st.success("Selected flags accepted with reviewer comment (demo audit).")
+                with rcb:
+                    if st.button("Return selected lines", key="wf_return_flags"):
+                        st.session_state["priceiq_workflow_returned"] = {"rows": review_ids, "reason": review_comment or "Returned for commercial review"}
+                        st.warning("Selected lines returned for changes (demo workflow).")
             st.session_state["priceiq_workflow_checked"] = checked
 
     with tabs[4]:
@@ -3241,6 +3251,20 @@ elif page == "Bulk Price Change Workflow":
                 if st.button("Record approval decision", key="wf_record_decision"):
                     st.session_state["priceiq_workflow_approval"] = {"Decision": approver, "Approver": "Pricing Manager (demo)", "When": pd.Timestamp.now(INDIA_TZ).strftime("%Y-%m-%d %H:%M:%S %Z"), "Comments": approval_comment}
                     st.success("Approval decision recorded in the demo audit trail.")
+            audit_rows = []
+            if summary:
+                audit_rows.append({"Event": "Submitted", "Who": summary.get("Submitted By"), "When": summary.get("Submitted At"), "Why / details": "Batch submitted for approval"})
+            if approval:
+                audit_rows.append({"Event": approval.get("Decision"), "Who": approval.get("Approver"), "When": approval.get("When"), "Why / details": approval.get("Comments")})
+            review = st.session_state.get("priceiq_workflow_review")
+            if review:
+                audit_rows.append({"Event": "Flag accepted", "Who": review.get("reviewer"), "When": "Current session", "Why / details": review.get("comment")})
+            returned = st.session_state.get("priceiq_workflow_returned")
+            if returned:
+                audit_rows.append({"Event": "Lines returned", "Who": "Reviewer", "When": "Current session", "Why / details": returned.get("reason")})
+            if audit_rows:
+                st.subheader("Workflow audit trail")
+                st.dataframe(pd.DataFrame(audit_rows), hide_index=True, use_container_width=True)
 
     with tabs[5]:
         st.subheader("Step 6 — Post to SAP (mock)")
