@@ -1200,7 +1200,7 @@ elif page == "AI Anomaly Detection":
 
     anomaly_df = detect_anomalies(filtered_df)
     guarded = evaluate_guardrails(anomaly_df)
-    for col in ["guardrail_status", "guardrail_reason", "mock_retail", "mock_bracket", "mock_margin_pct"]:
+    for col in ["guardrail_status", "guardrail_reason", "mock_retail", "mock_bracket", "mock_margin_pct", "mock_discount_pct", "mock_bracket_gap_pct", "mock_peer_median"]:
         anomaly_df[col] = guarded[col]
     rule_flags = anomaly_df["guardrail_status"].isin(["Warning", "Block"])
     anomaly_df.loc[rule_flags, "is_anomaly"] = True
@@ -1294,6 +1294,9 @@ elif page == "AI Anomaly Detection":
         "guardrail_reason",
         "mock_retail",
         "mock_bracket",
+        "mock_discount_pct",
+        "mock_bracket_gap_pct",
+        "mock_peer_median",
         "mock_margin_pct",
     ]
     st.caption("Retail, bracket and cost-based margin values are MOCK demo assumptions. These flags use the shared global rules.")
