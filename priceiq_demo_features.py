@@ -309,7 +309,20 @@ def render_price_change_workflow(source):
         st.caption("Demo hold list: a small deterministic sample of records is held to illustrate exclusions. Replace with approved Sales Rep / DSM hold feed.")
         selected = scoped[scoped["material"].astype(str).isin(chosen)].copy()
         if not selected.empty:
-            selected["hold_requested_by"] = np.where(selected.index % 17 == 0, "DSM - demo hold", "")
+            holds_path = __import__("pathlib").Path(__file__).resolve().parent / "data" / "demo_holds.csv"
+            if holds_path.exists():
+                holds = pd.read_csv(holds_path, dtype=str).fillna("")
+                if {"material", "hold_requested_by"}.issubset(holds.columns):
+                    selected = selected.merge(
+                        holds[["material", "hold_requested_by"] + (["customer"] if "customer" in holds.columns else [])].drop_duplicates(),
+                        on=["material", "customer"] if "customer" in holds.columns else ["material"],
+                        how="left",
+                    )
+                else:
+                    selected["hold_requested_by"] = ""
+            else:
+                selected["hold_requested_by"] = np.where(selected.index % 17 == 0, "DSM - demo hold", "")
+            selected["hold_requested_by"] = selected["hold_requested_by"].fillna("")
             selected["new_price"] = (selected["agreement_value"] * (1+pct/100)).round(2)
             selected["effective_date"] = str(effective)
             selected["workflow_status"] = np.where(selected["hold_requested_by"].ne(""), "Excluded - Hold", "Included")
