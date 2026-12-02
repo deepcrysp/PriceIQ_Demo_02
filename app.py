@@ -1123,6 +1123,19 @@ if page == "Executive Overview":
             expiry_summary.set_index("Expiry Window")
         )
 
+    st.caption("Start a bulk action directly from an expiry window:")
+    eb1, eb2, eb3 = st.columns(3)
+    for _col, _label, _bucket in [
+        (eb1, "Open next 30 days", "Next 30 days"),
+        (eb2, "Open 31–60 days", "31–60 days"),
+        (eb3, "Open 61–90 days", "61–90 days"),
+    ]:
+        with _col:
+            if st.button(_label, key="open_expiry_" + _bucket):
+                st.session_state["wf_expiry_bucket"] = _bucket
+                st.session_state["priceiq_page_nav"] = "Bulk Price Change Workflow"
+                st.rerun()
+
     st.divider()
 
     st.subheader("Materials with High Agreement-Value Variation")
