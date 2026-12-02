@@ -305,11 +305,13 @@ def normalize_dataframe(df):
     df["valid_from"] = pd.to_datetime(
         df["valid_from"],
         errors="coerce",
+        dayfirst=True,
     )
 
     df["valid_to"] = pd.to_datetime(
         df["valid_to"],
         errors="coerce",
+        dayfirst=True,
     )
 
     # Stable internal row identifier
@@ -797,6 +799,18 @@ def add_global_guardrail_results(source):
     checks = pd.DataFrame([evaluate_line(row) for _, row in enriched.iterrows()], index=enriched.index)
     for col in checks.columns:
         enriched[col] = checks[col]
+    # Cross-pack size consistency: compare 5GL with 1GL for the same customer/product family.
+    enriched["_size_family"] = enriched["material"].astype(str).str.replace(r"_(FIVES|ONES)$", "", regex=True)
+    enriched["_size_type"] = enriched["unit"].astype(str).str.upper()
+    for _, group in enriched.groupby(["customer", "_size_family"], dropna=False):
+        five = group[group["_size_type"].str.contains("5GL|FIVE", regex=True)]
+        one = group[group["_size_type"].str.contains("1GL|ONE", regex=True)]
+        if not five.empty and not one.empty:
+            ratio = float(five["agreement_value"].median() / max(one["agreement_value"].median(), 0.0001))
+            if ratio < st.session_state["priceiq_guardrails"]["size_ratio_min"] or ratio > st.session_state["priceiq_guardrails"]["size_ratio_max"]:
+                enriched.loc[group.index, "status"] = enriched.loc[group.index, "status"].replace({"Pass": "Warning"})
+                enriched.loc[group.index, "reason"] = enriched.loc[group.index, "reason"].astype(str) + f" | 5GL/1GL ratio {ratio:.2f} outside configured range"
+    enriched.drop(columns=["_size_family", "_size_type"], inplace=True)
     return enriched
 guardrail_df = add_global_guardrail_results(filtered_df)
 
