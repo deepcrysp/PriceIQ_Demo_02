@@ -49,7 +49,7 @@ def enrich_demo_pricing(df):
     else:
         out["expo_price"] = pd.to_numeric(out["expo_price"], errors="coerce")
     if "product_cost" not in out:
-        out["product_cost"] = out["agreement_value"].fillna(0) * 0.48
+        out["product_cost"] = out["agreement_value"].fillna(0) * 0.40
     else:
         out["product_cost"] = pd.to_numeric(out["product_cost"], errors="coerce")
     if "secondary_discount_pct" not in out:
@@ -159,6 +159,8 @@ def render_guardrail_settings():
 
 def _workflow_source(df):
     data = enrich_demo_pricing(df)
+    if {"region", "material", "unit", "agreement_value"}.issubset(data.columns):
+        data["peer_median"] = data.groupby(["region", "material", "unit"])["agreement_value"].transform("median")
     if "sales_rep" not in data: data["sales_rep"] = data.get("employee_no", "Unassigned")
     if "sales_rep" in data: data["sales_rep"] = data["sales_rep"].fillna("Unassigned").astype(str)
     if "hold_requested_by" not in data: data["hold_requested_by"] = ""
@@ -190,6 +192,8 @@ def render_price_change_workflow(df):
         with d:
             reps = sorted(view["sales_rep"].astype(str).unique())
             rep = st.selectbox("Sales rep", ["All"]+reps)
+        district = st.selectbox("District", ["All"] + sorted(view["district"].astype(str).unique().tolist()))
+        if district != "All": view=view[view["district"].astype(str)==district]
         if cust: view=view[view["customer"].astype(str).str.contains(cust,case=False,na=False)]
         if mat: view=view[view["material"].astype(str).str.contains(mat,case=False,na=False)]
         if reg!="All": view=view[view["region"].astype(str)==reg]
