@@ -57,6 +57,20 @@ def enrich_demo_pricing(df):
     else:
         out["secondary_discount_pct"] = pd.to_numeric(out["secondary_discount_pct"], errors="coerce").fillna(0)
     out["pricing_values_source"] = "MOCK — illustrative only"
+    if {"region", "material", "unit", "agreement_value"}.issubset(out.columns):
+        out["peer_median"] = out.groupby(["region", "material", "unit"])["agreement_value"].transform("median")
+    out["size_ratio_warning"] = False
+    if {"customer", "material", "unit", "agreement_value"}.issubset(out.columns):
+        out["_size_family"] = out["material"].astype(str).str.replace(r"_(FIVES|ONES)$", "", regex=True)
+        out["_size_type"] = out["unit"].astype(str).str.upper()
+        for _, group in out.groupby(["customer", "_size_family"], dropna=False):
+            five = group[group["_size_type"].str.contains("5GL|FIVE", regex=True)]
+            one = group[group["_size_type"].str.contains("1GL|ONE", regex=True)]
+            if not five.empty and not one.empty:
+                ratio = float(five["agreement_value"].median() / max(one["agreement_value"].median(), 0.0001))
+                if ratio < st.session_state["priceiq_guardrails"]["size_ratio_min"] or ratio > st.session_state["priceiq_guardrails"]["size_ratio_max"]:
+                    out.loc[group.index, "size_ratio_warning"] = True
+        out.drop(columns=["_size_family", "_size_type"], inplace=True)
     return out
 
 def evaluate_line(row, rules=None):
@@ -100,6 +114,9 @@ def evaluate_line(row, rules=None):
         reasons.append("Stacked discount exceeds combined discount limit")
     if net < floor:
         level = "Block"; reasons.append("Stacked net price falls below margin floor")
+    if bool(row.get("size_ratio_warning", False)):
+        if level == "Pass": level = "Warning"
+        reasons.append("5GL/1GL pack-size ratio is outside the configured range")
     return {"status": level, "reason": "; ".join(dict.fromkeys(reasons)) or "Within configured demo guardrails",
             "retail_price": retail, "bracket_price": bracket, "expo_price": expo,
             "stacked_net_price": net, "product_cost": cost, "margin_pct": ((net-cost)/net*100 if net else 0),
