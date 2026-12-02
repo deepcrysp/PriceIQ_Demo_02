@@ -350,15 +350,24 @@ pages = [
 page = st.sidebar.radio("Navigation", pages, index=0)
 
 uploaded_files = None
-if page != "Executive Overview":
+region_file = None
+if page == "Uploaded Data Preview":
     st.sidebar.markdown("### Data source")
     uploaded_files = st.sidebar.file_uploader(
         "Upload agreement data (CSV or Excel)",
         type=["csv", "xlsx", "xls"],
         accept_multiple_files=True,
-        help="Upload one or more SAP agreement extracts. Files remain in this browser session only.",
+        help="Upload one or more SAP agreement extracts. The loaded dataset is retained for this browser session.",
         key="priceiq_agreement_upload",
     )
+    region_file = st.sidebar.file_uploader(
+        "Optional ZSVU region mapping (CSV or Excel)",
+        type=["csv", "xlsx", "xls"],
+        accept_multiple_files=False,
+        key="priceiq_region_mapping",
+        help="Expected fields: EmplNo / employee_no, region and district.",
+    )
+    st.sidebar.caption("Data upload is managed here. Navigate to other pages to use the loaded data.")
 
 def read_uploaded_agreement(uploaded_file):
     if uploaded_file.name.lower().endswith(".csv"):
@@ -382,16 +391,8 @@ try:
         if not frames:
             st.error("No uploaded files could be read. Check file format and column headers.")
             st.stop()
-        raw_df = pd.concat(frames, ignore_index=True)
-        raw_df = raw_df.reset_index(drop=True)
-        # Optional ZSVU rep-to-region/district extract. Join by PE partner employee number.
-        region_file = st.sidebar.file_uploader(
-            "Optional ZSVU region mapping (CSV or Excel)",
-            type=["csv", "xlsx", "xls"],
-            accept_multiple_files=False,
-            key="priceiq_region_mapping",
-            help="Expected fields: EmplNo / employee_no, region and district.",
-        )
+        raw_df = pd.concat(frames, ignore_index=True).reset_index(drop=True)
+
         if region_file is not None:
             try:
                 if region_file.name.lower().endswith(".csv"):
@@ -418,20 +419,25 @@ try:
                     raw_df = raw_df.drop(columns=["region", "district"], errors="ignore").merge(region_map, on="employee_no", how="left")
                     st.sidebar.success(f"Applied ZSVU mapping to {raw_df['region'].notna().sum():,} records.")
             except Exception as map_error:
-                st.sidebar.error(f"Could not apply region mapping: {map_error}")
-        # The A933 PE partner-function employee number is the assigned rep lookup key.
+                st.sidebar.error(f"Could not apply ZSVU mapping: {map_error}")
+
         if "partner_function" in raw_df.columns and "employee_no" in raw_df.columns:
             pe_rows = raw_df["partner_function"].astype(str).str.upper().eq("PE")
             missing_rep = raw_df["sales_rep"].isin(["Unassigned", "Unknown", "", "nan"])
             raw_df.loc[pe_rows & missing_rep, "sales_rep"] = raw_df.loc[pe_rows & missing_rep, "employee_no"]
+
         raw_df = raw_df.reset_index(drop=True)
         raw_df["_row_id"] = np.arange(len(raw_df))
-        st.sidebar.success(f"Using {len(frames)} file(s), {len(raw_df):,} rows.")
-        st.sidebar.caption("Uploads and mappings are session-only and are not stored in GitHub.")
+        st.session_state["priceiq_uploaded_df"] = raw_df.copy()
+        st.session_state["priceiq_uploaded_source"] = ", ".join([x.name for x in uploaded_files])
+        st.sidebar.success(f"Loaded {len(frames)} file(s), {len(raw_df):,} rows.")
+    elif "priceiq_uploaded_df" in st.session_state:
+        raw_df = st.session_state["priceiq_uploaded_df"].copy()
+        st.sidebar.caption(f"Using session upload: {st.session_state.get('priceiq_uploaded_source', 'uploaded data')}")
     else:
         data_file = find_data_file()
         if data_file is None:
-            st.info("Upload a CSV or Excel agreement extract in the sidebar to begin.")
+            st.info("Open Uploaded Data Preview to upload an agreement extract, or add the bundled sample data.")
             st.stop()
         raw_df = load_data(str(data_file), data_file.stat().st_mtime)
         raw_df["source_file"] = data_file.name
