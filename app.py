@@ -3109,6 +3109,10 @@ elif page == "Bulk Price Change Workflow":
             eligible = raw_df[days.between(61, 90)].copy()
         else:
             eligible = raw_df[days.between(0, 90)].copy()
+        district33_available = eligible["district"].astype(str).str.contains("33", na=False).any()
+        use_district33 = st.checkbox("Use A933 demo sample (District 33)", value=bool(district33_available), key="wf_a933_sample")
+        if use_district33:
+            eligible = eligible[eligible["district"].astype(str).str.contains("33", na=False)].copy()
         fc1, fc2, fc3, fc4 = st.columns(4)
         with fc1:
             cust_q = st.text_input("Customer contains", key="wf_customer_filter")
@@ -3129,12 +3133,22 @@ elif page == "Bulk Price Change Workflow":
         eligible = eligible.copy()
         eligible["selection_id"] = eligible["_row_id"].astype(str)
         eligible["days_to_expiry"] = (pd.to_datetime(eligible["valid_to"], errors="coerce") - today).dt.days
-        st.caption(f"{len(eligible):,} matching agreement records. Select records below. Use District 33 / A933 sample where available.")
-        st.dataframe(eligible[["selection_id", "customer", "material", "unit", "agreement_value", "valid_from", "valid_to", "region", "district", "sales_rep", "days_to_expiry"]].head(300), hide_index=True, use_container_width=True)
-        choices = eligible["selection_id"].tolist()[:300]
-        chosen = st.multiselect("Select agreement rows (first 300 matching rows shown)", choices, default=[x for x in st.session_state["priceiq_workflow_selected"] if x in choices], key="wf_selected_ids")
-        st.session_state["priceiq_workflow_selected"] = chosen
-        st.caption(f"{len(chosen)} agreement(s) selected.")
+        st.caption(f"{len(eligible):,} matching agreement records. Select records using the checkboxes below. The A933 / District 33 option uses the available district field; the separate ZSVU rep-to-region extract is still required to validate the mapping.")
+        selection_grid = eligible[["selection_id", "customer", "material", "unit", "agreement_value", "valid_from", "valid_to", "region", "district", "sales_rep", "days_to_expiry"]].head(100).copy()
+        selection_grid.insert(0, "Select", selection_grid["selection_id"].isin(st.session_state["priceiq_workflow_selected"]))
+        editable_selection = st.data_editor(
+            selection_grid,
+            hide_index=True,
+            use_container_width=True,
+            num_rows="fixed",
+            disabled=[c for c in selection_grid.columns if c != "Select"],
+            column_config={"Select": st.column_config.CheckboxColumn("Select", help="Select this agreement for the batch")},
+            key="wf_checkbox_selection",
+        )
+        if st.button("Save selected agreements", key="wf_save_selection"):
+            st.session_state["priceiq_workflow_selected"] = editable_selection.loc[editable_selection["Select"], "selection_id"].astype(str).tolist()
+            st.success(f"{len(st.session_state['priceiq_workflow_selected'])} agreement(s) selected.")
+        st.caption(f"{len(st.session_state['priceiq_workflow_selected'])} agreement(s) selected. Up to 100 rows are shown at a time.")
 
     with tabs[1]:
         st.subheader("Step 2 — Choose action")
