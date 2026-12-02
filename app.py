@@ -893,7 +893,6 @@ pages = [
     "Guardrail Settings",
     "Uploaded Data Preview",
     "Guardrail Settings",
-    "Bulk Price Change Workflow",
 ]
 
 page = st.sidebar.radio(
@@ -2919,3 +2918,288 @@ st.sidebar.caption(
 st.sidebar.caption(
     "Pricing Intelligence & Margin Governance"
 )
+
+
+# ============================================================
+# GUARDRAIL SETTINGS
+# ============================================================
+
+elif page == "Guardrail Settings":
+
+    show_page_header(
+        "Global Guardrail Settings",
+        "One shared set of commercial rules for agreement review, opportunity analysis and bulk price changes.",
+    )
+    st.info(
+        "All default values below are demo placeholders. Retail, bracket, Expo, secondary discount and cost values "
+        "are mocked because they are not present in the supplied A933 agreement extract."
+    )
+    role = st.selectbox(
+        "Demo role",
+        ["Pricing Manager", "Sales Admin User"],
+        index=0 if st.session_state.get("priceiq_guardrail_role", "Pricing Manager") == "Pricing Manager" else 1,
+        key="priceiq_role_switch",
+    )
+    st.session_state["priceiq_guardrail_role"] = role
+    can_edit = role == "Pricing Manager"
+    if not can_edit:
+        st.warning("Sales Admin User view: settings are read-only. Only Pricing Manager can edit in this demo.")
+    else:
+        st.caption("Pricing Manager view: editable settings. Production access control must use enterprise identity and role-based authorization.")
+
+    current = guardrail_settings()
+    with st.form("priceiq_global_guardrail_form"):
+        st.subheader("Global pricing rules")
+        min_margin = st.slider("Minimum margin (%)", 0, 90, int(current["minimum_margin_pct"]), 1, disabled=not can_edit)
+        max_discount = st.slider("Maximum discount from retail (%)", 0, 90, int(current["maximum_discount_pct"]), 1, disabled=not can_edit)
+        peer_variance = st.slider("Regional peer variance threshold (%)", 5, 100, int(current["peer_variance_pct"]), 5, disabled=not can_edit)
+        size_min, size_max = st.slider("5GL / 1GL price ratio range", 1.0, 8.0, (float(current["size_ratio_min"]), float(current["size_ratio_max"])), 0.1, disabled=not can_edit)
+        stacked_max = st.slider("Maximum combined stacked discount (%)", 0, 80, int(current["maximum_stacked_discount_pct"]), 1, disabled=not can_edit)
+        submitted = st.form_submit_button("Save global settings", type="primary", disabled=not can_edit)
+    if submitted and can_edit:
+        new_values = {
+            "minimum_margin_pct": float(min_margin),
+            "maximum_discount_pct": float(max_discount),
+            "peer_variance_pct": float(peer_variance),
+            "size_ratio_min": float(size_min),
+            "size_ratio_max": float(size_max),
+            "maximum_stacked_discount_pct": float(stacked_max),
+        }
+        old_values = guardrail_settings()
+        changed_at = pd.Timestamp.now(INDIA_TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
+        for key, value in new_values.items():
+            st.session_state["priceiq_guardrail_" + key] = value
+        st.session_state["priceiq_guardrail_audit"].append({
+            "Changed By": role,
+            "Changed At": changed_at,
+            "Old Values": str(old_values),
+            "New Values": str(new_values),
+        })
+        st.success("Global demo guardrails updated. Reopen the other pages to see refreshed flags.")
+    st.divider()
+    st.subheader("Stacking policy")
+    st.caption("Illustrative sequence: retail → bracket price → agreement → Expo → lowest eligible price → allowed ZPRA/ZPRP secondary discounts → net price → margin.")
+    customer = st.selectbox("Demo customer", sorted(raw_df["customer"].astype(str).unique())[:100], key="stack_customer")
+    material = st.selectbox("Demo material", sorted(raw_df["material"].astype(str).unique())[:100], key="stack_material")
+    row = raw_df[(raw_df["customer"].astype(str) == customer) & (raw_df["material"].astype(str) == material)]
+    base_price = float(pd.to_numeric(row["agreement_value"], errors="coerce").dropna().median()) if not row.empty and pd.to_numeric(row["agreement_value"], errors="coerce").notna().any() else 100.0
+    retail_demo = base_price * 1.18
+    bracket_demo = retail_demo * 0.92
+    expo_demo = retail_demo * 0.95
+    agreement_demo = base_price
+    eligible = min(bracket_demo, agreement_demo, expo_demo)
+    secondary = min(eligible * (guardrail_settings()["maximum_stacked_discount_pct"] / 100), eligible * 0.05)
+    net_demo = eligible - secondary
+    cost_demo = base_price * 0.55
+    margin_demo = ((net_demo - cost_demo) / net_demo * 100) if net_demo > 0 else 0
+    stack = pd.DataFrame([
+        ["Retail (ZRPM)", retail_demo, "Mock value"],
+        ["Customer bracket (ZCPG)", bracket_demo, "Mock value"],
+        ["Agreement", agreement_demo, "SAP agreement value"],
+        ["Expo", expo_demo, "Mock value"],
+        ["Lowest eligible price", eligible, "Calculated"],
+        ["Allowed secondary discounts (ZPRA/ZPRP)", secondary, "Mock 5% illustration; configurable policy ceiling"],
+        ["Net price", net_demo, "Calculated"],
+        ["Product cost", cost_demo, "Mock value"],
+        ["Illustrative margin (%)", margin_demo, "Calculated using mock cost"],
+    ], columns=["Stacking step", "Value", "Data status"])
+    st.dataframe(stack, hide_index=True, use_container_width=True)
+    st.caption("The stacking sequence is a workflow illustration only. Confirm exact ZPRA/ZPRP eligibility, precedence and formulas with Sales Admin before production.")
+
+    st.divider()
+    st.subheader("Global rule impact preview")
+    checked = evaluate_global_guardrails(raw_df)
+    counts = checked["guardrail_status"].value_counts()
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Pass", f"{int(counts.get('Pass', 0)):,}")
+    c2.metric("Warning", f"{int(counts.get('Warning', 0)):,}")
+    c3.metric("Block", f"{int(counts.get('Block', 0)):,}")
+    st.dataframe(checked[checked["guardrail_status"] != "Pass"][["customer", "material", "unit", "agreement_value", "retail_price", "customer_bracket_price", "regional_peer_median", "guardrail_status", "guardrail_reason"]].head(100), hide_index=True, use_container_width=True)
+    if st.session_state["priceiq_guardrail_audit"]:
+        st.subheader("Guardrail settings audit history")
+        st.dataframe(pd.DataFrame(st.session_state["priceiq_guardrail_audit"]), hide_index=True, use_container_width=True)
+
+
+# ============================================================
+# BULK PRICE CHANGE WORKFLOW (DEMO MOCKUP)
+# ============================================================
+
+elif page == "Bulk Price Change Workflow":
+
+    show_page_header(
+        "Bulk Price Change Workflow",
+        "Move from agreement insight to controlled action: select, change, validate, approve and simulate SAP posting.",
+    )
+    st.warning("DEMO WORKFLOW ONLY. Price changes, approvals and SAP posting are held in this Streamlit session. No SAP API is called and no source agreement is changed.")
+    tabs = st.tabs(["1 · Identify", "2 · Choose action", "3 · Bulk increase", "4 · Guardrail check", "5 · Approval", "6 · SAP posting"])
+
+    with tabs[0]:
+        st.subheader("Step 1 — Identify expiring agreements")
+        expiry_bucket = st.selectbox("Expiry window", ["Next 30 days", "31–60 days", "61–90 days", "All expiring"], key="wf_expiry_bucket")
+        today = get_today()
+        days = (pd.to_datetime(raw_df["valid_to"], errors="coerce") - today).dt.days
+        if expiry_bucket == "Next 30 days":
+            eligible = raw_df[days.between(0, 30)].copy()
+        elif expiry_bucket == "31–60 days":
+            eligible = raw_df[days.between(31, 60)].copy()
+        elif expiry_bucket == "61–90 days":
+            eligible = raw_df[days.between(61, 90)].copy()
+        else:
+            eligible = raw_df[days.between(0, 90)].copy()
+        fc1, fc2, fc3, fc4 = st.columns(4)
+        with fc1:
+            cust_q = st.text_input("Customer contains", key="wf_customer_filter")
+        with fc2:
+            mat_q = st.text_input("Material contains", key="wf_material_filter")
+        with fc3:
+            region_q = st.selectbox("Region", ["All"] + sorted(eligible["region"].astype(str).unique().tolist()), key="wf_region_filter")
+        with fc4:
+            rep_q = st.selectbox("Sales rep", ["All"] + sorted(eligible["sales_rep"].astype(str).unique().tolist()), key="wf_rep_filter")
+        if cust_q: eligible = eligible[eligible["customer"].astype(str).str.contains(cust_q, case=False, na=False)]
+        if mat_q: eligible = eligible[eligible["material"].astype(str).str.contains(mat_q, case=False, na=False)]
+        if region_q != "All": eligible = eligible[eligible["region"].astype(str) == region_q]
+        if rep_q != "All": eligible = eligible[eligible["sales_rep"].astype(str) == rep_q]
+        if "district" in eligible.columns:
+            districts = ["All"] + sorted(eligible["district"].astype(str).unique().tolist())
+            district_q = st.selectbox("District", districts, key="wf_district_filter")
+            if district_q != "All": eligible = eligible[eligible["district"].astype(str) == district_q]
+        eligible = eligible.copy()
+        eligible["selection_id"] = eligible["_row_id"].astype(str)
+        eligible["days_to_expiry"] = (pd.to_datetime(eligible["valid_to"], errors="coerce") - today).dt.days
+        st.caption(f"{len(eligible):,} matching agreement records. Select records below. Use District 33 / A933 sample where available.")
+        st.dataframe(eligible[["selection_id", "customer", "material", "unit", "agreement_value", "valid_from", "valid_to", "region", "district", "sales_rep", "days_to_expiry"]].head(300), hide_index=True, use_container_width=True)
+        choices = eligible["selection_id"].tolist()[:300]
+        chosen = st.multiselect("Select agreement rows (first 300 matching rows shown)", choices, default=[x for x in st.session_state["priceiq_workflow_selected"] if x in choices], key="wf_selected_ids")
+        st.session_state["priceiq_workflow_selected"] = chosen
+        st.caption(f"{len(chosen)} agreement(s) selected.")
+
+    with tabs[1]:
+        st.subheader("Step 2 — Choose action")
+        selected = raw_df[raw_df["_row_id"].astype(str).isin(st.session_state["priceiq_workflow_selected"])].copy()
+        if selected.empty:
+            st.info("Select agreements in Step 1 first.")
+        else:
+            action = st.radio("Action", ["Extend agreement", "Update price"], horizontal=True, key="wf_action")
+            if action == "Extend agreement":
+                new_valid_to = st.date_input("New Valid To date", value=(get_today() + pd.Timedelta(days=365)).date(), key="wf_extend_date")
+                if st.button("Preview extension", key="wf_extend_preview"):
+                    batch = selected.copy()
+                    batch["new_valid_to"] = pd.Timestamp(new_valid_to)
+                    st.session_state["priceiq_workflow_batch"] = batch
+                    st.success(f"Prepared extension preview for {len(batch)} agreements.")
+            else:
+                grid = selected[["customer", "material", "unit", "agreement_value", "valid_from", "valid_to", "_row_id"]].copy()
+                grid = grid.rename(columns={"agreement_value": "as_is_price"})
+                grid["new_price"] = grid["as_is_price"]
+                edited = st.data_editor(grid, use_container_width=True, hide_index=True, num_rows="fixed", key="wf_price_grid")
+                if st.button("Save price grid", key="wf_save_grid"):
+                    batch = edited.copy()
+                    batch["new_valid_from"] = pd.to_datetime(batch["valid_from"], errors="coerce")
+                    batch["new_valid_to"] = pd.to_datetime(batch["valid_to"], errors="coerce")
+                    batch["retail_price"] = pd.to_numeric(batch["as_is_price"], errors="coerce").fillna(0) * 1.18
+                    batch["product_cost"] = pd.to_numeric(batch["as_is_price"], errors="coerce").fillna(0) * 0.55
+                    st.session_state["priceiq_workflow_batch"] = batch
+                    st.success("Editable price grid saved to the session workflow.")
+
+    with tabs[2]:
+        st.subheader("Step 3 — Apply bulk price increase")
+        selected = raw_df[raw_df["_row_id"].astype(str).isin(st.session_state["priceiq_workflow_selected"])].copy()
+        if selected.empty:
+            st.info("Select agreements in Step 1 first.")
+        else:
+            sku_options = sorted(selected["material"].astype(str).unique().tolist())
+            selected_skus = st.multiselect("Select SKUs", sku_options, default=sku_options, key="wf_skus")
+            increase_pct = st.number_input("Price increase (%)", min_value=-50.0, max_value=100.0, value=3.0, step=0.5, key="wf_increase_pct")
+            effective_date = st.date_input("Effective date", value=(get_today() + pd.Timedelta(days=30)).date(), key="wf_effective_date")
+            hold_ids = st.multiselect("Hold agreements (rep / DSM requested)", st.session_state["priceiq_workflow_selected"], key="wf_hold_ids")
+            hold_note = st.text_input("Hold — requested by", value="Sales Rep / DSM (demo)", key="wf_hold_note")
+            batch = selected[selected["material"].astype(str).isin(selected_skus)].copy()
+            batch["as_is_price"] = pd.to_numeric(batch["agreement_value"], errors="coerce")
+            batch["new_price"] = (batch["as_is_price"] * (1 + increase_pct / 100)).round(2)
+            batch["retail_price"] = batch["as_is_price"] * 1.18
+            batch["product_cost"] = batch["as_is_price"] * 0.55
+            batch["new_valid_from"] = pd.Timestamp(effective_date)
+            batch["hold_requested"] = batch["_row_id"].astype(str).isin(hold_ids)
+            batch["hold_note"] = np.where(batch["hold_requested"], "Hold — requested by " + hold_note, "")
+            batch.loc[batch["hold_requested"], "new_price"] = batch.loc[batch["hold_requested"], "as_is_price"]
+            st.session_state["priceiq_workflow_batch"] = batch
+            st.dataframe(batch[["customer", "material", "unit", "as_is_price", "new_price", "new_valid_from", "valid_to", "hold_requested", "hold_note"]].head(300), hide_index=True, use_container_width=True)
+            st.caption("Hold rows are excluded from the proposed increase and remain unchanged.")
+
+    with tabs[3]:
+        st.subheader("Step 4 — Guardrail and anomaly check")
+        batch = st.session_state.get("priceiq_workflow_batch")
+        if batch is None or batch.empty:
+            st.info("Prepare a price or extension batch in Step 2 or Step 3.")
+        elif "new_price" not in batch.columns:
+            st.info("This batch is an extension-only action. Choose Update price or prepare a bulk increase to run price guardrails.")
+        else:
+            checked = workflow_line_checks(batch)
+            st.dataframe(checked[["customer", "material", "unit", "as_is_price", "new_price", "check_status", "check_reason", "hold_note"]].head(300), hide_index=True, use_container_width=True)
+            flags = checked[checked["check_status"] != "Pass"]
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Pass", int((checked["check_status"] == "Pass").sum()))
+            c2.metric("Warning", int((checked["check_status"] == "Warning").sum()))
+            c3.metric("Block", int((checked["check_status"] == "Block").sum()))
+            if not flags.empty:
+                st.subheader("Review flagged lines")
+                review_ids = st.multiselect("Select flagged rows to accept with comment", flags.index.tolist(), key="wf_accept_flag_ids")
+                review_comment = st.text_input("Reviewer comment", key="wf_review_comment")
+                if st.button("Accept selected flags", key="wf_accept_flags"):
+                    if not review_comment.strip():
+                        st.error("Enter a comment before accepting flags.")
+                    else:
+                        st.session_state["priceiq_workflow_review"] = {"rows": review_ids, "comment": review_comment, "reviewer": st.session_state.get("priceiq_guardrail_role", "Pricing Manager")}
+                        st.success("Selected flags accepted with reviewer comment (demo audit).")
+            st.session_state["priceiq_workflow_checked"] = checked
+
+    with tabs[4]:
+        st.subheader("Step 5 — Send to approval")
+        checked = st.session_state.get("priceiq_workflow_checked")
+        if checked is None or checked.empty:
+            st.info("Complete Step 4 before submitting.")
+        else:
+            flags = int((checked["check_status"] != "Pass").sum())
+            impact = float((pd.to_numeric(checked["new_price"], errors="coerce").fillna(0) - pd.to_numeric(checked["as_is_price"], errors="coerce").fillna(0)).sum())
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Records in batch", f"{len(checked):,}")
+            c2.metric("Total agreement value change", f"{impact:,.2f}")
+            c3.metric("Warnings / blocks", f"{flags:,}")
+            if st.button("Submit batch for approval", type="primary", key="wf_submit"):
+                st.session_state["priceiq_workflow_batch_summary"] = {"Submitted By": st.session_state.get("priceiq_guardrail_role", "Sales Admin User"), "Submitted At": pd.Timestamp.now(INDIA_TZ).strftime("%Y-%m-%d %H:%M:%S %Z"), "Records": len(checked), "Price Impact": impact, "Flags": flags, "Status": "Pending approval"}
+                st.success("Batch submitted to the mock approval queue.")
+            summary = st.session_state.get("priceiq_workflow_batch_summary")
+            if summary:
+                st.dataframe(pd.DataFrame([summary]), hide_index=True, use_container_width=True)
+                approver = st.selectbox("Approver decision", ["Pending", "Approve", "Reject", "Return for changes"], key="wf_approval_decision")
+                approval_comment = st.text_input("Approver comments", key="wf_approval_comment")
+                if st.button("Record approval decision", key="wf_record_decision"):
+                    st.session_state["priceiq_workflow_approval"] = {"Decision": approver, "Approver": "Pricing Manager (demo)", "When": pd.Timestamp.now(INDIA_TZ).strftime("%Y-%m-%d %H:%M:%S %Z"), "Comments": approval_comment}
+                    st.success("Approval decision recorded in the demo audit trail.")
+
+    with tabs[5]:
+        st.subheader("Step 6 — Post to SAP (mock)")
+        summary = st.session_state.get("priceiq_workflow_batch_summary")
+        approval = st.session_state.get("priceiq_workflow_approval")
+        if not summary or not approval or approval.get("Decision") != "Approve":
+            st.info("A batch must be submitted and approved before the mock SAP posting step.")
+        else:
+            st.warning("This is a simulated confirmation. No SAP connection or pricing API is configured.")
+            if st.button("Simulate SAP posting", type="primary", key="wf_post"):
+                batch = st.session_state.get("priceiq_workflow_checked", pd.DataFrame())
+                st.session_state["priceiq_workflow_posted"] = True
+                posted = batch.copy()
+                posted["posting_status"] = "Success (simulated)"
+                posted["new_condition_record"] = ["DEMO-" + str(i+1).zfill(6) for i in range(len(posted))]
+                st.session_state["priceiq_workflow_posting_result"] = posted
+                st.success(f"{len(posted):,} records simulated as posted.")
+            result = st.session_state.get("priceiq_workflow_posting_result")
+            if result is not None:
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Records", len(result))
+                c2.metric("Success", len(result))
+                c3.metric("Failures", 0)
+                st.dataframe(result[["customer", "material", "new_price", "posting_status", "new_condition_record"]].head(300), hide_index=True, use_container_width=True)
+                st.caption("Audit trail: submitted by, approver, timestamps and comments are retained in this browser session only.")
+
+
