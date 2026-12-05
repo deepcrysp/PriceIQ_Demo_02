@@ -6,7 +6,6 @@ Only the requested page (or bounded analytical sample) is materialized in Stream
 from __future__ import annotations
 
 from datetime import date, timedelta
-from statistics import median
 
 import pandas as pd
 import streamlit as st
@@ -166,7 +165,7 @@ def _guardrail_rows(session, source):
     peer_map = source.groupby(["material_id", "unit"])["price_cents"].apply(lambda values: [int(v) for v in values if pd.notna(v) and int(v) > 0]).to_dict()
     for row in source.itertuples():
         result = evaluate_price(
-            row, int(row.price_cents), settings,
+            row._asdict(), int(row.price_cents), settings=settings,
             secondary_discounts=[{"pct": d.pct, "type": d.type} for d in discounts.get((row.customer_id, row.material_id), [])],
             peer_prices_cents=peer_map.get((row.material_id, row.unit), []),
         )
