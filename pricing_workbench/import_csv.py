@@ -1,8 +1,8 @@
 """Import standardized SAP/CSV extracts into the M1 schema.
 
 Required CSV columns: customer_name, rep_name, material_code, line, sheen,
-size_suffix, unit, price, valid_from, valid_to, condition_no.
-Optional: retail, cost, expo_price, bracket_pct. Monetary fields are decimal
+size_suffix, unit, price, retail, cost, valid_from, valid_to, condition_no.
+Optional: expo_price, bracket_pct. Monetary fields are decimal
 currency amounts (e.g. 12.34), not cents. Imported rows are marked 'imported'.
 This is a controlled initial-load utility, not a production SAP integration.
 """
