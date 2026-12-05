@@ -772,6 +772,7 @@ pages = [
     "Margin Guardrail Sandbox",
     "Data Readiness",
     "Uploaded Data Preview",
+    "Pricing Workbench (M3)",
 ]
 
 page = st.sidebar.radio(
@@ -832,7 +833,12 @@ st.sidebar.caption(
 # EXECUTIVE OVERVIEW 2.0
 # ============================================================
 
-if page == "Executive Overview":
+if page == "Pricing Workbench (M3)":
+
+    from pricing_workbench.read_only import render as render_pricing_workbench
+    render_pricing_workbench()
+
+elif page == "Executive Overview":
 
     show_page_header(
         "Executive Overview",
