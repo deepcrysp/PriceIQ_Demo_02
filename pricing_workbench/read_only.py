@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select\nfrom sqlalchemy.orm import aliased
 
 from pricing_workbench.db import session_scope
 from pricing_workbench.guardrails import GuardrailSettings, evaluate_price
@@ -60,7 +60,7 @@ def _as_frame(rows):
         frame["cost"] = frame["cost_cents"] / 100
         frame["bracket_price"] = frame["retail"] * (1 - frame["bracket_pct"].astype(float) / 100)
         frame["days_to_expiry"] = (pd.to_datetime(frame["valid_to"]).dt.date - date.today()).apply(lambda d: d.days)
-        frame["validity_bucket"] = frame["days_to_expiry"].apply(_validity_bucket)
+        frame["validity_bucket"] = frame.apply(lambda r: _validity_bucket(r["days_to_expiry"], r["valid_from"], r["has_successor"]), axis=1)
     return frame
 
 
@@ -138,7 +138,7 @@ def _filters(session, key):
     line = c3.selectbox("Product line", lines, key=f"{key}_line")
     sheen = c4.selectbox("Sheen", sheens, key=f"{key}_sheen")
     unit = c5.selectbox("Unit", units, key=f"{key}_unit")
-    bucket = st.selectbox("Validity bucket", ["All", "Active", "Expired", "Expiring 30d", "Expiring 60d", "Expiring 90d"], key=f"{key}_bucket")
+    bucket = st.selectbox("Validity bucket", ["All", "Active", "Future", "Expired", "Expiring 30d", "Expiring 60d", "Expiring 90d", "Renewed"], key=f"{key}_bucket")
     return dict(rep=rep, customer=customer, line=line, sheen=sheen, unit=unit, bucket=None if bucket == "All" else bucket)
 
 
