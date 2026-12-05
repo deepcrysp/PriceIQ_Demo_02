@@ -74,3 +74,95 @@ Use the Data Readiness page to identify the additional data needed for advanced 
 ## Dependencies
 
 See `requirements.txt`. No external AI API key is required.
+
+---
+
+## Pricing Workbench — M1 database foundation
+
+M1 adds a database foundation without changing the existing Streamlit PriceIQ pages or their current CSV/upload behaviour.
+
+### Technology
+
+- SQLAlchemy 2.x ORM
+- PostgreSQL via psycopg 3 for the target deployment
+- Alembic schema migrations
+- SQLite supported for local schema tests
+- Streamlit secrets or `DATABASE_URL` for connection configuration
+
+### Schema
+
+The initial migration creates:
+
+- `reps`, `customers`, `materials`, `agreements`
+- `secondary_discounts`, `holds`
+- `batches`, `batch_lines`
+- `settings`, `audit_log`
+
+Agreement money is stored as integer cents. Percentage values are stored as percentage points (25 means 25%). The agreement explorer indexes include customer + valid-to, material + unit + valid-to, and valid-to. Customer rep, material line/sheen and agreement unit are indexed for the planned filter paths.
+
+PostgreSQL enforces append-only audit history with a database trigger that rejects UPDATE and DELETE. The M1 SQLite schema tests exercise table creation and constraints; they do not simulate PostgreSQL trigger semantics.
+
+### Configure a local PostgreSQL database
+
+Create a database named `priceiq`, then set the connection string:
+
+PowerShell:
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://priceiq:YOUR_PASSWORD@localhost:5432/priceiq"
+```
+
+macOS/Linux:
+```bash
+export DATABASE_URL="postgresql+psycopg://priceiq:YOUR_PASSWORD@localhost:5432/priceiq"
+```
+
+Install dependencies and apply the initial migration:
+
+```bash
+pip install -r requirements.txt
+alembic upgrade head
+```
+
+For Streamlit Community Cloud, add the connection under app Secrets:
+
+```toml
+[database]
+url = "postgresql+psycopg://priceiq:YOUR_PASSWORD@YOUR_HOST:5432/priceiq"
+```
+
+The committed `.streamlit/secrets.toml.example` is a template only. Never commit real credentials.
+
+### Generate synthetic demo data
+
+```bash
+python -m pricing_workbench.seed --agreements 1000 --seed 33
+```
+
+The seed creates demo reps, customers, materials, agreements, secondary discounts and holds. Every seeded source row is marked `data_origin='synthetic'`. It also inserts the agreed default guardrail settings. The seed refuses to run when agreements already exist; use a fresh demo database rather than mixing synthetic and customer records.
+
+### Import a normalized SAP/CSV extract
+
+```bash
+python -m pricing_workbench.import_csv path/to/agreements.csv
+```
+
+Required headers:
+
+`customer_name,rep_name,material_code,line,sheen,size_suffix,unit,price,retail,cost,valid_from,valid_to,condition_no`
+
+Optional headers: `expo_price,bracket_pct`.
+
+Money values in the CSV are decimal currency amounts (for example, `12.34`), converted to integer cents on import. Imported dimension and agreement records are marked `data_origin='imported'`. This is an initial-load utility, not a live SAP connector.
+
+### M1 validation
+
+```bash
+python -m compileall -q pricing_workbench migrations tests
+pytest -q tests/test_m1_schema.py
+```
+
+GitHub Actions also runs the migration and schema tests against SQLite on pushes to the M1 branch. PostgreSQL-specific behaviour, including the immutable audit trigger, must additionally be validated against a PostgreSQL instance before production use.
+
+### M1 boundaries
+
+M1 creates schema, migrations, seed data and a CSV initial-load utility. It does not yet connect the existing PriceIQ pages to these tables, implement authentication/RBAC, build the guardrail engine, or introduce workflow screens. Those are later approved milestones. The existing `app.py` and its current user experience are intentionally unchanged.
