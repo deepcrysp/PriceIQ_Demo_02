@@ -208,3 +208,33 @@ Blocking mask is `flags_mask & 7`. Warning acknowledgement is required when `fla
 ### M2 scope
 
 This milestone implements the calculation engine and automated tests for every flag and exact-boundary behaviour. It does not yet connect the engine to batch submission/approval, persist warning acknowledgements, or build the UI preview. Those are addressed in the workflow milestone after review.
+
+
+## M3 — Read-only Pricing Workbench views
+
+The existing PriceIQ navigation now includes **Pricing Workbench (M3)**. It is an additive entry point; the original PriceIQ pages, upload workflow and visual identity remain in place.
+
+The M3 workspace contains:
+- Executive overview: agreement totals, live/expired/expiring counts, active holds, submitted batches and agreement coverage by rep.
+- Agreement explorer: PostgreSQL-side filters, stable ordering, 50-row pagination and current-page CSV export.
+- Guardrail flags: applies the M2 pure engine to a bounded analytical sample (first 5,000 agreements by ID), with severity filtering and CSV export.
+- Opportunity finder: ranks agreement prices below the same material/unit peer median. It does not estimate revenue upside because quantities are not present in the M1 schema.
+- Price waterfall: shows retail, bracket, optional expo cap, agreement/winning price, net after secondary discounts, cost and margin for a selected agreement.
+
+### Configure and run M3
+
+1. Configure PostgreSQL using `DATABASE_URL` or Streamlit secrets `[database].url`.
+2. Apply migrations: `alembic upgrade head`.
+3. Seed synthetic demo data on an empty database: `python -m pricing_workbench.seed --agreements 1000 --seed 33`, or load a normalized CSV using the M1 import utility.
+4. Start the existing app: `streamlit run app.py`.
+5. Select **Pricing Workbench (M3)** from the sidebar.
+
+### M3 data and calculation boundaries
+
+- The explorer performs filtering, counting, ordering and pagination in PostgreSQL. It materializes only the selected 50-row page.
+- Guardrail and opportunity views currently evaluate a bounded 5,000-agreement sample, not the entire database. Full-scale analytical execution and optimized peer lookup remain future work.
+- Peer comparison is based on agreement prices grouped by material and unit in that sample. It is descriptive and does not normalize for volume, geography, contract terms or currency.
+- The 5GL/1GL pair check is not inferred in this view because a canonical base-material mapping is not present in the schema.
+- Opportunity ranking is based on price gap only. Revenue upside is intentionally omitted without transaction quantity data.
+- The waterfall is illustrative from the maintained master and agreement fields, not invoice-level realized economics.
+- These M3 views are read-only. Holds management, settings changes, batch creation, approvals, audit actions and SAP posting are not enabled here.
