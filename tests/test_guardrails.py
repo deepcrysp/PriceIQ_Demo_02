@@ -41,8 +41,8 @@ def test_flag_1_below_margin_floor_and_exact_floor_boundary():
 
 def test_flag_2_stacked_discount_over_limit_and_exact_boundary():
     cfg = settings(max_stack=Decimal("50"))
-    exact = evaluate_price(agreement(), 6000,
-        settings=cfg, secondary_discounts=[{"pct": 16.6666666667, "type": "ZPRA"}])
+    exact = evaluate_price(agreement(), 6250,
+        settings=cfg, secondary_discounts=[{"pct": 20, "type": "ZPRA"}])
     assert not (mask(exact) & STACKED_DISCOUNT_OVER_LIMIT)
     over = evaluate_price(agreement(), 4900, settings=cfg)
     assert mask(over) & STACKED_DISCOUNT_OVER_LIMIT
@@ -96,7 +96,7 @@ def test_flag_64_peer_variance_and_exact_boundary():
 ])
 def test_flag_128_ratio_bounds(ratio, expected):
     # Proposed 5GL price 10,000; paired 1GL price yields the requested ratio.
-    proposed = 1_000_000
+    proposed = 1_100_000
     paired = int(Decimal(proposed) / ratio)
     if ratio in (Decimal("4.0"), Decimal("5.5")):
         paired = int(Decimal(proposed) / ratio)
