@@ -9,7 +9,8 @@ from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
-from sqlalchemy import exists, func, select\nfrom sqlalchemy.orm import aliased
+from sqlalchemy import exists, func, select
+from sqlalchemy.orm import aliased
 
 from pricing_workbench.db import session_scope
 from pricing_workbench.guardrails import GuardrailSettings, evaluate_price
@@ -22,8 +23,15 @@ ANALYTICS_LIMIT = 5000
 
 
 def _base_query():
+    successor = aliased(Agreement)
+    has_successor = exists(select(successor.id).where(
+        successor.customer_id == Agreement.customer_id,
+        successor.material_id == Agreement.material_id,
+        successor.valid_from == Agreement.valid_to + timedelta(days=1),
+    )).label("has_successor")
     return (
         select(
+            has_successor,
             Agreement.id.label("agreement_id"),
             Agreement.condition_no,
             Agreement.customer_id,
@@ -64,9 +72,13 @@ def _as_frame(rows):
     return frame
 
 
-def _validity_bucket(days: int) -> str:
+def _validity_bucket(days: int, valid_from=None, has_successor=False) -> str:
+    if valid_from is not None and valid_from > date.today():
+        return "Future"
     if days < 0:
         return "Expired"
+    if has_successor and days <= 90:
+        return "Renewed"
     if days <= 30:
         return "Expiring 30d"
     if days <= 60:
@@ -121,8 +133,18 @@ def _filtered_query(session, rep=None, customer=None, line=None, sheen=None, uni
         q = q.where(Agreement.valid_to.between(today + timedelta(days=31), today + timedelta(days=60)))
     elif bucket == "Expiring 90d":
         q = q.where(Agreement.valid_to.between(today + timedelta(days=61), today + timedelta(days=90)))
+    elif bucket == "Future":
+        q = q.where(Agreement.valid_from > today)
+    elif bucket == "Renewed":
+        successor = aliased(Agreement)
+        q = q.where(Agreement.valid_to.between(today, today + timedelta(days=90)))
+        q = q.where(exists(select(successor.id).where(
+            successor.customer_id == Agreement.customer_id,
+            successor.material_id == Agreement.material_id,
+            successor.valid_from == Agreement.valid_to + timedelta(days=1),
+        )))
     elif bucket == "Active":
-        q = q.where(Agreement.valid_to > today + timedelta(days=90))
+        q = q.where(Agreement.valid_from <= today, Agreement.valid_to > today + timedelta(days=90))
     return q
 
 
