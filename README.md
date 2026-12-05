@@ -166,3 +166,45 @@ GitHub Actions also runs the migration and schema tests against SQLite on pushes
 ### M1 boundaries
 
 M1 creates schema, migrations, seed data and a CSV initial-load utility. It does not yet connect the existing PriceIQ pages to these tables, implement authentication/RBAC, build the guardrail engine, or introduce workflow screens. Those are later approved milestones. The existing `app.py` and its current user experience are intentionally unchanged.
+
+## M2 — Guardrail engine
+
+The pure engine lives in `pricing_workbench/guardrails.py`. It accepts integer-cent prices and percentage-point settings, and returns the flag bitmask, per-flag explanations, block/acknowledgement classification, and waterfall values. It has no Streamlit or database dependency, so it can be used by a server-side submit/approval service and by a UI preview. Enforcement endpoints are not wired until the workflow milestone.
+
+Run the tests:
+
+```bash
+pytest -q tests/test_guardrails.py
+pytest -q tests
+```
+
+### Flag bit definitions
+
+| Bit | Severity | Meaning |
+|---:|---|---|
+| 1 | BLOCK | Winning price below margin floor |
+| 2 | BLOCK | Stacked discount exceeds maximum |
+| 4 | BLOCK | Net price below floor, only when bit 1 is not set |
+| 8 | WARN | Proposed price above retail |
+| 16 | WARN | Proposed price above bracket |
+| 32 | WARN | Direct discount exceeds maximum |
+| 64 | WARN | Price differs from peer median beyond allowed variance |
+| 128 | WARN | 5GL/1GL ratio outside configured band |
+| 256 | WARN | Unit does not match material size suffix |
+| 512 | WARN | Secondary discount type is not allowed |
+
+Blocking mask is `flags_mask & 7`. Warning acknowledgement is required when `flags_mask & ~7` is non-zero. Exact thresholds are treated as passing; flags trigger only when the value is strictly beyond the configured boundary.
+
+### Pricing calculation conventions
+
+- Winning price is the minimum of proposed agreement price, customer bracket price, and expo price when present.
+- Multiple secondary discounts are compounded sequentially, not added. For example, 10% followed by 20% is a combined 28%.
+- Stacked discount is measured from retail to net price; direct discount is measured from retail to proposed agreement price.
+- Margin floor is `cost / (1 - min_margin / 100)`.
+- The peer median is calculated from the peer prices supplied to the pure function; the caller is responsible for selecting live agreements for the same material and unit.
+- The 5GL/1GL comparison price is supplied by the caller for the matching customer/base-material pair. Pair resolution is intentionally not guessed in this milestone because the source schema does not yet define a canonical base-material key.
+- Unit suffix mapping is FIVES → 5GL, ONES → 1GL, QTS → QT. Other suffixes are not mapped by the reference rules and therefore do not trigger this flag.
+
+### M2 scope
+
+This milestone implements the calculation engine and automated tests for every flag and exact-boundary behaviour. It does not yet connect the engine to batch submission/approval, persist warning acknowledgements, or build the UI preview. Those are addressed in the workflow milestone after review.
