@@ -34,5 +34,7 @@ jobs:
         run: python -m compileall -q pricing_workbench migrations tests
       - name: Apply PostgreSQL migrations
         run: alembic upgrade head
-      - name: Run schema and audit tests
-        run: pytest -q tests/test_m1_schema.py tests/test_postgres_audit_trigger.py
+      - name: Generate 1,000 synthetic demo agreements
+        run: python -m pricing_workbench.seed --agreements 1000 --seed 33
+      - name: Run schema, seed and audit tests
+        run: pytest -q tests/test_m1_schema.py tests/test_postgres_audit_trigger.py tests/test_postgres_seed.py
