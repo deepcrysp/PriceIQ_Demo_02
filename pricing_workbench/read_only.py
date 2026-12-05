@@ -163,12 +163,12 @@ def _guardrail_rows(session, source):
         for d in rows:
             discounts.setdefault((d.customer_id, d.material_id), []).append(d)
     # Peer medians are grouped by material and unit for this analytical sample.
-    peer_map = source.groupby(["material_id", "unit"])["price_cents"].median().to_dict()
+    peer_map = source.groupby(["material_id", "unit"])["price_cents"].apply(lambda values: [int(v) for v in values if pd.notna(v) and int(v) > 0]).to_dict()
     for row in source.itertuples():
         result = evaluate_price(
             row, int(row.price_cents), settings,
             secondary_discounts=[{"pct": d.pct, "type": d.type} for d in discounts.get((row.customer_id, row.material_id), [])],
-            peer_prices_cents=[int(v) for (mid, unit), v in peer_map.items() if mid == row.material_id and unit == row.unit],
+            peer_prices_cents=peer_map.get((row.material_id, row.unit), []),
         )
         if result.flags_mask:
             output.append({
