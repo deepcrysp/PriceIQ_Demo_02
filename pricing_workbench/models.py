@@ -121,7 +121,7 @@ class Hold(Base):
         CheckConstraint("scope IN ('agreement','line','customer')", name="ck_holds_scope"),
         CheckConstraint("held_by_type IN ('Sales Rep','District Manager')", name="ck_holds_held_by_type"),
         CheckConstraint("status IN ('Active','Released')", name="ck_holds_status"),
-        CheckConstraint("end >= start", name="ck_holds_date_order"),
+        CheckConstraint('"end" >= "start"', name="ck_holds_date_order"),
         CheckConstraint("(scope = 'agreement' AND material_id IS NOT NULL) OR (scope = 'line' AND line IS NOT NULL) OR (scope = 'customer')", name="ck_holds_scope_target"),
         CheckConstraint("data_origin IN ('synthetic','imported','sap')", name="ck_holds_data_origin"),
         Index("ix_holds_status_end_customer", "status", "end", "customer_id"),
