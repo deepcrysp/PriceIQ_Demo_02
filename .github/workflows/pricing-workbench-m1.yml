@@ -7,8 +7,22 @@ on:
 jobs:
   schema-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: priceiq
+          POSTGRES_PASSWORD: priceiq-ci
+          POSTGRES_DB: priceiq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U priceiq -d priceiq"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
-      DATABASE_URL: sqlite+pysqlite:///./m1_ci.db
+      DATABASE_URL: postgresql+psycopg://priceiq:priceiq-ci@localhost:5432/priceiq
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,7 +32,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Compile Python
         run: python -m compileall -q pricing_workbench migrations tests
-      - name: Apply migrations
+      - name: Apply PostgreSQL migrations
         run: alembic upgrade head
-      - name: Run schema tests
-        run: pytest -q tests/test_m1_schema.py
+      - name: Run schema and audit tests
+        run: pytest -q tests/test_m1_schema.py tests/test_postgres_audit_trigger.py
