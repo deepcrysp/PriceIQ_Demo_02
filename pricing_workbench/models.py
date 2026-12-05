@@ -5,7 +5,7 @@ percentage points (e.g. 25.000 means 25%). All demo seed rows are marked synthet
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from sqlalchemy import (
     Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer,
     JSON, BigInteger, Numeric, String, Text, UniqueConstraint, text,
@@ -68,7 +68,7 @@ class Agreement(Base):
     material_id: Mapped[int] = mapped_column(ForeignKey("materials.id", ondelete="RESTRICT"), nullable=False)
     unit: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     price_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    valid_from: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
     valid_to: Mapped[datetime.date] = mapped_column(Date, nullable=False)
     condition_no: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
     data_origin: Mapped[str] = mapped_column(String(20), nullable=False, server_default="synthetic")
@@ -154,7 +154,7 @@ class BatchLine(Base):
     old_price: Mapped[int] = mapped_column(BigInteger, nullable=False)
     new_price: Mapped[int] = mapped_column(BigInteger, nullable=False)
     old_valid_to: Mapped[datetime.date] = mapped_column(Date, nullable=False)
-    new_valid_to: Mapped[datetime.date | None] = mapped_column(Date)
+    new_valid_to: Mapped[date | None] = mapped_column(Date)
     new_valid_from: Mapped[datetime.date | None] = mapped_column(Date)
     flags_mask: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     review_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="Pending")
