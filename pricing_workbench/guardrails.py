@@ -119,6 +119,7 @@ def evaluate_price(
     agreement price; for a 1GL agreement it is the corresponding 5GL price.
     """
     cfg = settings if isinstance(settings, GuardrailSettings) else GuardrailSettings.from_model(settings)
+    secondary_discounts = list(secondary_discounts)
     price = int(proposed_price_cents)
     if price < 0:
         raise ValueError("Proposed price cannot be negative")
