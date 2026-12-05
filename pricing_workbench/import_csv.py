@@ -30,7 +30,7 @@ def import_file(path: str | Path) -> int:
     with Path(path).open("r", encoding="utf-8-sig", newline="") as handle, session_scope() as session:
         reader = csv.DictReader(handle)
         required = {"customer_name", "rep_name", "material_code", "line", "sheen", "size_suffix",
-                    "unit", "price", "valid_from", "valid_to", "condition_no"}
+                    "unit", "price", "retail", "cost", "valid_from", "valid_to", "condition_no"}
         missing = required - set(reader.fieldnames or [])
         if missing:
             raise ValueError(f"Missing required CSV columns: {', '.join(sorted(missing))}")
