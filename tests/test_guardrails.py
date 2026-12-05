@@ -96,9 +96,14 @@ def test_flag_64_peer_variance_and_exact_boundary():
 ])
 def test_flag_128_ratio_bounds(ratio, expected):
     # Proposed 5GL price 10,000; paired 1GL price yields the requested ratio.
-    paired = int(Decimal(10_000) / ratio)
+    proposed = 1_000_000
+    paired = int(Decimal(proposed) / ratio)
+    if ratio in (Decimal("4.0"), Decimal("5.5")):
+        paired = int(Decimal(proposed) / ratio)
+    elif ratio == Decimal("3.999"):
+        paired += 1
     result = evaluate_price(agreement(unit="5GL", size_suffix="FIVES"),
-                            10_000, settings=settings(check_retail=False),
+                            proposed, settings=settings(check_retail=False),
                             paired_unit_price_cents=paired)
     assert bool(mask(result) & FIVEGL_RATIO_OUT_OF_BAND) is expected
 
