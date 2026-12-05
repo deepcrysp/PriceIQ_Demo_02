@@ -16,6 +16,12 @@ from sqlalchemy.orm import Session, sessionmaker
 def database_url() -> str:
     url = os.getenv("DATABASE_URL", "").strip()
     if not url:
+        try:
+            import streamlit as st
+            url = str(st.secrets.get("database", {}).get("url", "")).strip()
+        except Exception:
+            url = ""
+    if not url:
         raise RuntimeError(
             "DATABASE_URL is not configured. Set it in the environment or "
             "Streamlit secrets as database.url and export it before running migrations."
