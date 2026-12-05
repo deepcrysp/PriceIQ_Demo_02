@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from pricing_workbench.db import session_scope
 from pricing_workbench.guardrails import GuardrailSettings, evaluate_price
 from pricing_workbench.models import (
-    Agreement, Customer, Hold, Material, Rep, SecondaryDiscount, Setting,
+    Agreement, Batch, Customer, Hold, Material, Rep, SecondaryDiscount, Setting,
 )
 
 PAGE_SIZE = 50
@@ -167,7 +167,7 @@ def _guardrail_rows(session, source):
     for row in source.itertuples():
         result = evaluate_price(
             row, int(row.price_cents), settings,
-            secondary_discounts=discounts.get((row.customer_id, row.material_id), []),
+            secondary_discounts=[{"pct": d.pct, "type": d.type} for d in discounts.get((row.customer_id, row.material_id), [])],
             peer_prices_cents=[int(v) for (mid, unit), v in peer_map.items() if mid == row.material_id and unit == row.unit],
         )
         if result.flags_mask:
@@ -180,7 +180,7 @@ def _guardrail_rows(session, source):
                 "Price": _money(row.price_cents),
                 "Flags": result.flags_mask,
                 "Severity": "BLOCK" if result.blocking else "WARN",
-                "Reasons": "; ".join(result.details),
+                "Reasons": "; ".join(flag["detail"] for flag in result.flags),
             })
     return pd.DataFrame(output)
 
@@ -222,7 +222,7 @@ def _overview(session):
     exp60 = session.scalar(select(func.count()).select_from(Agreement).where(Agreement.valid_to.between(today + timedelta(days=31), today + timedelta(days=60)))) or 0
     exp90 = session.scalar(select(func.count()).select_from(Agreement).where(Agreement.valid_to.between(today + timedelta(days=61), today + timedelta(days=90)))) or 0
     holds = session.scalar(select(func.count()).select_from(Hold).where(Hold.status == "Active", Hold.start <= today, Hold.end >= today)) or 0
-    batches = session.scalar(select(func.count()).select_from(__import__("pricing_workbench.models", fromlist=["Batch"]).Batch).where(__import__("pricing_workbench.models", fromlist=["Batch"]).Batch.status == "Submitted")) or 0
+    batches = session.scalar(select(func.count()).select_from(Batch).where(Batch.status == "Submitted")) or 0
     cols = st.columns(4)
     cols[0].metric("Total agreements", f"{total:,}")
     cols[1].metric("Currently live", f"{live:,}")
@@ -334,12 +334,12 @@ def _waterfall(session):
         SecondaryDiscount.material_id == int(item.material_id),
     )).all()
     settings = _get_settings(session)
-    result = evaluate_price(row, int(item.price_cents), settings, secondary_discounts=discounts)
+    result = evaluate_price(row, int(item.price_cents), settings=settings, secondary_discounts=[{"pct": d.pct, "type": d.type} for d in discounts])
     retail = int(item.retail_cents)
     bracket = int(item.bracket_price * 100)
     expo = int(item.expo_price_cents) if pd.notna(item.expo_price_cents) else None
     winning = min([int(item.price_cents), bracket] + ([expo] if expo is not None else []))
-    net = int(result.net_price_cents or winning)
+    net = int(result.net_price_cents if result.net_price_cents is not None else winning)
     st.write(f"**{item.customer}** · {item.material} · {item.unit} · {item.condition_no}")
     steps = pd.DataFrame([
         {"Stage": "Retail", "Price": retail / 100},
@@ -349,7 +349,7 @@ def _waterfall(session):
         {"Stage": "Winning price", "Price": winning / 100},
         {"Stage": "Net after secondary discounts", "Price": net / 100},
         {"Stage": "Product cost", "Price": int(item.cost_cents) / 100},
-        {"Stage": "Net margin (%)", "Price": float(result.margin_pct or 0)},
+        {"Stage": "Net margin (%)", "Price": float(result.margin_pct) if result.margin_pct is not None else 0.0},
     ])
     st.dataframe(steps, use_container_width=True, hide_index=True)
     st.bar_chart(steps.dropna().set_index("Stage")["Price"])
