@@ -11,7 +11,7 @@ def test_m3_validity_bucket_boundaries():
     assert _validity_bucket(60) == "Expiring 60d"
     assert _validity_bucket(61) == "Expiring 90d"
     assert _validity_bucket(90) == "Expiring 90d"
-    assert _validity_bucket(91) == "Active"
+    assert _validity_bucket(91) == "Active"\n    assert _validity_bucket(20, date.today() + timedelta(days=5)) == "Future"\n    assert _validity_bucket(20, date.today(), True) == "Renewed"
 
 
 def test_m3_agreement_explorer_uses_bounded_page_size():
