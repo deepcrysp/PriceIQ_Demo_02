@@ -1,0 +1,15 @@
+{
+  "asof": "2026-12-01",
+  "row_count": 93350,
+  "source_file": "data.json",
+  "synthetic_fields": [
+    "retail_price",
+    "bracket_pct",
+    "cost",
+    "expo_price",
+    "secondary_discount_pct",
+    "secondary_discount_type",
+    "seeded holds"
+  ],
+  "synthetic_fixture_note": "The provided prototype JSON includes illustrative fixture arrays; they are retained and marked synthetic. Deterministic fallbacks are used only if those arrays are absent."
+}

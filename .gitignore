@@ -2,3 +2,10 @@
 __pycache__/
 .streamlit/secrets.toml
 *.pyc
+
+# PriceIQ local data and test artifacts
+.pytest_cache/
+data/state.db
+data/state.db-shm
+data/state.db-wal
+*.py[cod]

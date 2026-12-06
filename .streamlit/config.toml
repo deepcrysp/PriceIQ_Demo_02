@@ -1,0 +1,12 @@
+[theme]
+base = "light"
+primaryColor = "#E7681F"
+backgroundColor = "#F7F6F3"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#171717"
+font = "sans serif"
+borderColor = "#E1DDD7"
+chartCategoricalColors = ["#F58220", "#222222", "#7C9B7A", "#D0A068", "#607D8B"]
+
+[server]
+headless = true
