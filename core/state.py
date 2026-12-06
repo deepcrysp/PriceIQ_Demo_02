@@ -380,6 +380,3 @@ def extend_hold(
     hold["end"] = new_date.isoformat()
     append_audit(state, actor, "Hold extended", f"{hold_id} {hold['account']} · {old_date.isoformat()} → {new_date.isoformat()} · {reason.strip()}")
     return hold
-
-
-\n

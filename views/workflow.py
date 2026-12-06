@@ -250,5 +250,3 @@ def render_workflow_page(state: dict[str, Any], role: str, frame: pd.DataFrame, 
                 _save(state)
                 st.rerun()
             except ValueError as exc: st.error(str(exc))
-
-\n

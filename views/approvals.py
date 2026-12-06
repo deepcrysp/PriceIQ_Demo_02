@@ -138,5 +138,3 @@ def render_approvals_page(state: dict[str, Any], role: str, agreements: pd.DataF
             elif status == "Posted":
                 receipt = batch.get("post", {})
                 st.success(f"Posted to SAP (simulated): {receipt.get('count', 0):,} new condition records {receipt.get('first', '')}–{receipt.get('last', '')}; {receipt.get('ended', 0):,} old records end-dated at {receipt.get('created_at', '—')}.")
-
-\n
